@@ -12,6 +12,7 @@ import type {
 } from "../../../shared/types";
 import { api, errorMessage } from "../api";
 import { CommandPalettePanel, useRedisPaletteCommands } from "./CommandPalette";
+import { useApp } from "../store";
 import { addToast } from "../toasts";
 import { readLastActiveId, writeLastActiveId } from "../lastActiveId";
 import { shareConnection, decodeFromBase64 } from "../share";
@@ -748,6 +749,8 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
   const [importOpen, setImportOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const theme = useApp((s) => s.theme);
+  const toggleTheme = useApp((s) => s.toggleTheme);
   const keyRequest = useRef(0);
   const detailRequest = useRef(0);
   const serverRequest = useRef(0);
@@ -1058,6 +1061,21 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
       <aside className="sidebar redis-sidebar">
         <div className="sidebar-header">
           <span className="logo">◈</span> Redis Browser
+          <span className="spacer" />
+          <button
+            className="icon-btn"
+            title="Command palette (Ctrl+K)"
+            onClick={() => setPaletteOpen(true)}
+          >
+            ⌘K
+          </button>
+          <button
+            className="icon-btn"
+            title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+            onClick={toggleTheme}
+          >
+            {theme === "dark" ? "☀" : "☾"}
+          </button>
         </div>
         <div className="product-row">
           <button className="btn btn-block" onClick={onClose}>

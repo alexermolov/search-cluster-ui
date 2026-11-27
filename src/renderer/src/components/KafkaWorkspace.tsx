@@ -25,6 +25,7 @@ import { CommandPalettePanel, useKafkaPaletteCommands } from "./CommandPalette";
 import { addToast } from "../toasts";
 import { readLastActiveId, writeLastActiveId } from "../lastActiveId";
 import { shareConnection, decodeFromBase64 } from "../share";
+import { useApp } from "../store";
 import { ImportDialog } from "./ImportDialog";
 import { KafkaThriftProfilesDialog } from "./KafkaThriftProfilesDialog";
 import { KafkaAvroProfilesDialog } from "./KafkaAvroProfilesDialog";
@@ -1279,6 +1280,8 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   const [loadingConsumerGroups, setLoadingConsumerGroups] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const theme = useApp((s) => s.theme);
+  const toggleTheme = useApp((s) => s.toggleTheme);
   const topicRequest = useRef(0);
   const consumerRequest = useRef(0);
   const messageRequest = useRef(0);
@@ -1814,6 +1817,21 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
       <aside className="sidebar kafka-sidebar">
         <div className="sidebar-header">
           <span className="logo">◈</span> Kafka Browser
+          <span className="spacer" />
+          <button
+            className="icon-btn"
+            title="Command palette (Ctrl+K)"
+            onClick={() => setPaletteOpen(true)}
+          >
+            ⌘K
+          </button>
+          <button
+            className="icon-btn"
+            title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+            onClick={toggleTheme}
+          >
+            {theme === "dark" ? "☀" : "☾"}
+          </button>
         </div>
         <div className="product-row">
           <button className="btn btn-block" onClick={onClose}>
