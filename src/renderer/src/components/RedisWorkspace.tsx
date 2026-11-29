@@ -700,7 +700,29 @@ function formatTtl(ttlMs: number): string {
   if (ttlMs === -1) return "Persistent";
   if (ttlMs === -2) return "Expired";
   if (ttlMs < 1000) return `${ttlMs} ms`;
-  return `${(ttlMs / 1000).toFixed(1)} s`;
+  if (ttlMs < 60_000) return `${(ttlMs / 1000).toFixed(1)} s`;
+  if (ttlMs < 3_600_000) return `${Math.floor(ttlMs / 60_000)} m`;
+  if (ttlMs < 86_400_000) return `${Math.floor(ttlMs / 3_600_000)} h`;
+  return `${Math.floor(ttlMs / 86_400_000)} d`;
+}
+
+function formatTtlHuman(ttlMs: number): string {
+  if (ttlMs === -1) return "Never expires";
+  if (ttlMs === -2) return "Key has expired";
+  if (ttlMs < 1000) return `${ttlMs} ms`;
+
+  const seconds = Math.floor(ttlMs / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+
+  const parts: string[] = [];
+  if (days > 0) parts.push(`${days} day${days === 1 ? "" : "s"}`);
+  if (hours % 24 > 0) parts.push(`${hours % 24} hour${hours % 24 === 1 ? "" : "s"}`);
+  if (minutes % 60 > 0) parts.push(`${minutes % 60} minute${minutes % 60 === 1 ? "" : "s"}`);
+  if (seconds % 60 > 0) parts.push(`${seconds % 60} second${seconds % 60 === 1 ? "" : "s"}`);
+
+  return parts.join(" ") || "0 seconds";
 }
 
 function connectionAddress(connection: StoredRedisConnection): string {
@@ -1325,7 +1347,9 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
                         <div>
                           <h2 className="mono">{selectedKey.key}</h2>
                           <div className="muted">
-                            {selectedKey.type} · {formatTtl(selectedKey.ttlMs)}
+                            <span title={formatTtlHuman(selectedKey.ttlMs)}>
+                              {selectedKey.type} · {formatTtl(selectedKey.ttlMs)}
+                            </span>
                           </div>
                         </div>
                         <div className="redis-detail-actions">

@@ -2,7 +2,7 @@
   "name": "opensearch-ui",
   "productName": "Search Cluster UI",
   "private": true,
-  "version": "0.13.14",
+  "version": "0.13.15",
   "description": "Desktop client for Elasticsearch, OpenSearch, Kafka, and Redis",
   "author": "Search Cluster UI Team",
   "main": "dist/main/index.js",
