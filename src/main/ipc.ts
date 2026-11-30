@@ -56,11 +56,14 @@ import { decodeProtobuf, parseProtobufProto } from './protobuf'
 import {
   deleteRedisKey,
   dropRedisClient,
+  fetchRedisClusterNodes,
   fetchRedisServerInfo,
   getRedisKey,
+  renameRedisKey,
   runRedisCommand,
   saveRedisKey,
   scanRedisKeys,
+  setRedisKeyTtl,
   testRedisConnection,
 } from './redis'
 
@@ -323,6 +326,20 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC.RedisServerInfo, (_e, id: string) =>
     fetchRedisServerInfo(redisConfigFor(id)),
   )
+  ipcMain.handle(IPC.RedisSelectDb, (_e, id: string, db: number) =>
+    runRedisCommand(redisConfigFor(id), `SELECT ${db}`),
+  )
+  ipcMain.handle(IPC.RedisKeyTtlSet, (_e, id: string, key: string, ttlMs: number) =>
+    setRedisKeyTtl(redisConfigFor(id), key, ttlMs),
+  )
+  ipcMain.handle(IPC.RedisKeyRename, (_e, id: string, oldKey: string, newKey: string) =>
+    renameRedisKey(redisConfigFor(id), oldKey, newKey),
+  )
+  ipcMain.handle(IPC.RedisClusterNodes, async (_e, id: string) => {
+    const config = redisConfigFor(id)
+    if (config.topology !== 'cluster') throw new Error('Cluster nodes only available in cluster mode')
+    return fetchRedisClusterNodes(config)
+  })
 
   // Connection export/import
   ipcMain.handle(IPC.ConnectionsExport, async () => {

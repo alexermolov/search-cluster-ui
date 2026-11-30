@@ -427,7 +427,7 @@ export interface RedisPaletteOptions {
   connections: StoredRedisConnection[];
   activeId: string | null;
   onSelectConnection: (id: string) => void;
-  tab: "keys" | "console" | "server";
+  tab: "keys" | "console" | "server" | "cluster";
   onSetTab: (tab: "keys" | "console" | "server") => void;
   onRefresh: () => void;
   onNewConnection: () => void;

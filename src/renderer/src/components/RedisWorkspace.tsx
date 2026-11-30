@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
+  RedisClusterNodeInfo,
   RedisKeyDetail,
   RedisKeyEntry,
   RedisKeyType,
@@ -694,7 +695,7 @@ function RedisKeyEditor({ initial, onClose, onSave }: KeyEditorProps) {
   );
 }
 
-type RedisTab = "keys" | "console" | "server";
+type RedisTab = "keys" | "console" | "server" | "cluster";
 
 function formatTtl(ttlMs: number): string {
   if (ttlMs === -1) return "Persistent";
@@ -771,6 +772,18 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
   const [importOpen, setImportOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [selectedDb, setSelectedDb] = useState(0);
+  const [clusterNodes, setClusterNodes] = useState<RedisClusterNodeInfo[] | null>(null);
+  const [loadingCluster, setLoadingCluster] = useState(false);
+  const [ttlEditorOpen, setTtlEditorOpen] = useState(false);
+  const [ttlMode, setTtlMode] = useState<"persistent" | "human" | "ms">("persistent");
+  const [ttlDays, setTtlDays] = useState(0);
+  const [ttlHours, setTtlHours] = useState(0);
+  const [ttlMinutes, setTtlMinutes] = useState(0);
+  const [ttlSeconds, setTtlSeconds] = useState(0);
+  const [ttlMsInput, setTtlMsInput] = useState("0");
+  const [renameDialogOpen, setRenameDialogOpen] = useState(false);
+  const [renameNewKey, setRenameNewKey] = useState("");
   const theme = useApp((s) => s.theme);
   const toggleTheme = useApp((s) => s.toggleTheme);
   const keyRequest = useRef(0);
@@ -877,19 +890,38 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
   reloadKeysRef.current = reloadKeys;
   loadServerRef.current = loadServer;
 
+  const loadCluster = useCallback(
+    async (connectionId: string): Promise<void> => {
+      if (!active || active.topology !== "cluster") return;
+      setLoadingCluster(true);
+      try {
+        const result = await api.fetchRedisClusterNodes(connectionId);
+        setClusterNodes(result);
+      } catch (reason) {
+        setError(errorMessage(reason));
+      } finally {
+        setLoadingCluster(false);
+      }
+    },
+    [active],
+  );
+
   const activate = useCallback(
     async (connectionId: string): Promise<void> => {
       keyRequest.current += 1;
       detailRequest.current += 1;
       serverRequest.current += 1;
+      const cfg = connections.find((c) => c.id === connectionId);
       setActiveId(connectionId);
+      setSelectedDb(cfg?.db ?? 0);
       setTab("keys");
       setServer(null);
+      setClusterNodes(null);
       setSelectedKey(null);
       setCommandOutput([]);
       await Promise.all([reloadKeys(connectionId), loadServer(connectionId)]);
     },
-    [reloadKeys, loadServer],
+    [reloadKeys, loadServer, connections],
   );
 
   useEffect(() => {
@@ -1013,6 +1045,62 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
       await api.deleteRedisKey(active.id, key);
       setSelectedKey(null);
       await reloadKeys(active.id);
+    } catch (reason) {
+      setError(errorMessage(reason));
+    }
+  }
+
+  function applyTtlPreset(ms: number): void {
+    setTtlMode("human");
+    const totalSeconds = Math.floor(ms / 1000);
+    const seconds = totalSeconds % 60;
+    const totalMinutes = Math.floor(totalSeconds / 60);
+    const minutes = totalMinutes % 60;
+    const totalHours = Math.floor(totalMinutes / 60);
+    const hours = totalHours % 24;
+    const days = Math.floor(totalHours / 24);
+    setTtlDays(days);
+    setTtlHours(hours);
+    setTtlMinutes(minutes);
+    setTtlSeconds(seconds);
+    setTtlMsInput(String(ms));
+  }
+
+  async function handleSetTtl(): Promise<void> {
+    if (!active || !selectedKey) return;
+    let ttlMs = -1;
+    if (ttlMode === "ms") {
+      const n = Number(ttlMsInput);
+      if (!Number.isInteger(n) || n < 0) {
+        setError("TTL must be a non-negative integer (ms)");
+        return;
+      }
+      ttlMs = n;
+    } else if (ttlMode === "human") {
+      ttlMs =
+        ((ttlDays * 24 + ttlHours) * 60 + ttlMinutes) * 60 * 1000 +
+        ttlSeconds * 1000;
+      if (ttlMs < 0) ttlMs = 0;
+    }
+    try {
+      await api.setRedisKeyTtl(active.id, selectedKey.key, ttlMs);
+      setTtlEditorOpen(false);
+      await selectKey(selectedKey.key);
+      addToast("TTL updated", "success");
+    } catch (reason) {
+      setError(errorMessage(reason));
+    }
+  }
+
+  async function handleRename(): Promise<void> {
+    if (!active || !selectedKey || !renameNewKey.trim()) return;
+    try {
+      await api.renameRedisKey(active.id, selectedKey.key, renameNewKey.trim());
+      setRenameDialogOpen(false);
+      setRenameNewKey("");
+      setSelectedKey(null);
+      await reloadKeys(active.id);
+      addToast("Key renamed", "success");
     } catch (reason) {
       setError(errorMessage(reason));
     }
@@ -1222,13 +1310,20 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
         ) : (
           <>
             <nav className="redis-tabs" aria-label="Redis views">
-              {(["keys", "console", "server"] as const).map((view) => (
+              {(
+                [
+                  "keys",
+                  "console",
+                  "server",
+                  ...(active?.topology === "cluster" ? (["cluster"] as const) : []),
+                ] as const
+              ).map((view) => (
                 <button
                   key={view}
                   className={`redis-tab${tab === view ? " active" : ""}`}
                   onClick={() => {
-                    if (view === "keys")
-                      setKeyTreeTop(0);
+                    if (view === "keys") setKeyTreeTop(0);
+                    if (view === "cluster" && active) void loadCluster(active.id);
                     setTab(view);
                   }}
                 >
@@ -1236,10 +1331,33 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
                     ? "Keys"
                     : view === "console"
                       ? "Console"
-                      : "Server info"}
+                      : view === "server"
+                        ? "Server info"
+                        : "Cluster"}
                 </button>
               ))}
             </nav>
+            {tab === "keys" && active?.topology === "standalone" && (
+              <div className="redis-db-bar">
+                <span className="muted">Database</span>
+                <select
+                  className="input"
+                  value={selectedDb}
+                  onChange={(e) => {
+                    const db = Number(e.target.value);
+                    setSelectedDb(db);
+                    void api.selectRedisDb(active.id, db);
+                    void reloadKeys(active.id, false, keyPattern);
+                  }}
+                >
+                  {Array.from({ length: 16 }, (_, i) => (
+                    <option key={i} value={i}>
+                      DB {i}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {tab === "keys" && (
               <div className="redis-browser">
@@ -1379,6 +1497,43 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
                                 Edit
                               </button>
                             )}
+                          <button
+                            className="btn"
+                            onClick={() => {
+                              {
+                                const ms = selectedKey.ttlMs;
+                                if (ms === -1) {
+                                  setTtlMode("persistent");
+                                } else {
+                                  const totalSeconds = Math.floor(ms / 1000);
+                                  const seconds = totalSeconds % 60;
+                                  const totalMinutes = Math.floor(totalSeconds / 60);
+                                  const minutes = totalMinutes % 60;
+                                  const totalHours = Math.floor(totalMinutes / 60);
+                                  const hours = totalHours % 24;
+                                  const days = Math.floor(totalHours / 24);
+                                  setTtlDays(days);
+                                  setTtlHours(hours);
+                                  setTtlMinutes(minutes);
+                                  setTtlSeconds(seconds);
+                                  setTtlMode("human");
+                                  setTtlMsInput(String(ms));
+                                }
+                              }
+                              setTtlEditorOpen(true);
+                            }}
+                          >
+                            Set TTL
+                          </button>
+                          <button
+                            className="btn"
+                            onClick={() => {
+                              setRenameNewKey(selectedKey.key);
+                              setRenameDialogOpen(true);
+                            }}
+                          >
+                            Rename
+                          </button>
                           <button
                             className="btn btn-danger"
                             onClick={() => void deleteKey(selectedKey.key)}
@@ -1642,6 +1797,49 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
                 )}
               </section>
             )}
+
+            {tab === "cluster" && (
+              <section className="redis-server">
+                <div className="redis-section-heading">
+                  <h2>Cluster nodes</h2>
+                  <span className="muted">
+                    {loadingCluster ? "Refreshing…" : `${clusterNodes?.length ?? 0} nodes`}
+                  </span>
+                </div>
+                {clusterNodes && (
+                  <div className="redis-cluster-list">
+                    {clusterNodes.map((node) => (
+                      <article key={node.id}>
+                        <div className="redis-cluster-node-header">
+                          <strong>{node.host}:{node.port}</strong>
+                          <span className={`redis-role-${node.role ?? "unknown"}`}>
+                            {node.role ?? "unknown"}
+                          </span>
+                          <span className={`redis-link-${node.linkState ?? "unknown"}`}>
+                            {node.linkState ?? "unknown"}
+                          </span>
+                        </div>
+                        <div className="redis-cluster-node-meta">
+                          <span className="mono" title="Node ID">{node.id}</span>
+                          {node.masterNodeId && (
+                            <span className="muted">master: {node.masterNodeId.slice(0, 8)}…</span>
+                          )}
+                        </div>
+                        {node.slots.length > 0 && (
+                          <div className="redis-cluster-slots">
+                            {node.slots.map((slot, i) => (
+                              <span key={i} className="redis-slot">
+                                {Array.isArray(slot) ? `${slot[0]}-${slot[1]}` : slot}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
           </>
         )}
       </main>
@@ -1667,6 +1865,140 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
           onImport={(base64) => void handleImportRedis(base64)}
           onClose={() => setImportOpen(false)}
         />
+      )}
+      {ttlEditorOpen && selectedKey && (
+        <div className="modal-overlay" onClick={() => setTtlEditorOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Set TTL</h3>
+              <button className="icon-btn" onClick={() => setTtlEditorOpen(false)}>✕</button>
+            </div>
+            <div className="modal-body">
+              <div className="field-row">
+                <label className="field">
+                  <span>Mode</span>
+                  <select
+                    className="input"
+                    value={ttlMode}
+                    onChange={(e) => setTtlMode(e.target.value as typeof ttlMode)}
+                  >
+                    <option value="persistent">Persistent (no expiry)</option>
+                    <option value="human">Human (DD:HH:MM:SS)</option>
+                    <option value="ms">Milliseconds</option>
+                  </select>
+                </label>
+              </div>
+              <div className="ttl-presets">
+                {[
+                  { label: "10 s", ms: 10_000 },
+                  { label: "1 m", ms: 60_000 },
+                  { label: "10 m", ms: 600_000 },
+                  { label: "1 h", ms: 3_600_000 },
+                  { label: "1 d", ms: 86_400_000 },
+                  { label: "7 d", ms: 604_800_000 },
+                  { label: "30 d", ms: 2_592_000_000 },
+                ].map((p) => (
+                  <button
+                    key={p.label}
+                    type="button"
+                    className="btn ttl-preset-btn"
+                    onClick={() => applyTtlPreset(p.ms)}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+              {ttlMode === "human" && (
+                <div className="ttl-human-grid">
+                  <label className="field">
+                    <span>Days</span>
+                    <input
+                      className="input mono"
+                      type="number"
+                      min={0}
+                      value={ttlDays}
+                      onChange={(e) => setTtlDays(Math.max(0, Number(e.target.value) || 0))}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Hours</span>
+                    <input
+                      className="input mono"
+                      type="number"
+                      min={0}
+                      max={23}
+                      value={ttlHours}
+                      onChange={(e) => setTtlHours(Math.max(0, Math.min(23, Number(e.target.value) || 0)))}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Minutes</span>
+                    <input
+                      className="input mono"
+                      type="number"
+                      min={0}
+                      max={59}
+                      value={ttlMinutes}
+                      onChange={(e) => setTtlMinutes(Math.max(0, Math.min(59, Number(e.target.value) || 0)))}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Seconds</span>
+                    <input
+                      className="input mono"
+                      type="number"
+                      min={0}
+                      max={59}
+                      value={ttlSeconds}
+                      onChange={(e) => setTtlSeconds(Math.max(0, Math.min(59, Number(e.target.value) || 0)))}
+                    />
+                  </label>
+                </div>
+              )}
+              {ttlMode === "ms" && (
+                <label className="field">
+                  <span>TTL (ms)</span>
+                  <input
+                    className="input mono"
+                    type="number"
+                    min={0}
+                    value={ttlMsInput}
+                    onChange={(e) => setTtlMsInput(e.target.value)}
+                  />
+                </label>
+              )}
+            </div>
+            <div className="modal-footer">
+              <button className="btn" onClick={() => setTtlEditorOpen(false)}>Cancel</button>
+              <button className="btn btn-primary" onClick={() => void handleSetTtl()}>Save</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {renameDialogOpen && selectedKey && (
+        <div className="modal-overlay" onClick={() => setRenameDialogOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Rename key</h3>
+              <button className="icon-btn" onClick={() => setRenameDialogOpen(false)}>✕</button>
+            </div>
+            <div className="modal-body">
+              <label className="field">
+                <span>New name</span>
+                <input
+                  className="input mono"
+                  value={renameNewKey}
+                  onChange={(e) => setRenameNewKey(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") void handleRename(); }}
+                />
+              </label>
+            </div>
+            <div className="modal-footer">
+              <button className="btn" onClick={() => setRenameDialogOpen(false)}>Cancel</button>
+              <button className="btn btn-primary" onClick={() => void handleRename()}>Rename</button>
+            </div>
+          </div>
+        </div>
       )}
       <CommandPalettePanel
         commands={paletteCommands}

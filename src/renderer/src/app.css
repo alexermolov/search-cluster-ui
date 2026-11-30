@@ -1499,6 +1499,136 @@ body {
     }
 }
 
+/* --- Redis DB selector --- */
+.redis-db-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 20px;
+    border-bottom: 1px solid var(--border-soft);
+    background: var(--bg-panel);
+}
+
+.redis-db-bar .input {
+    max-width: 120px;
+    padding: 4px 8px;
+    font: 12px var(--mono);
+}
+
+/* --- Redis cluster nodes --- */
+.redis-cluster-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.redis-cluster-list article {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    background: var(--bg-panel);
+}
+
+.redis-cluster-node-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.redis-cluster-node-header strong {
+    font: 13px var(--mono);
+}
+
+.redis-cluster-node-meta {
+    display: flex;
+    gap: 12px;
+    color: var(--text-dim);
+    font-size: 11px;
+}
+
+.redis-cluster-slots {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.redis-slot {
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--bg-elevated);
+    font: 11px var(--mono);
+    color: var(--text-dim);
+}
+
+.redis-role-master,
+.redis-link-connected {
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: rgba(73, 182, 126, 0.14);
+    color: var(--green);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.redis-role-slave,
+.redis-link-disconnected {
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: rgba(217, 68, 61, 0.14);
+    color: var(--red);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.redis-role-unknown,
+.redis-link-unknown {
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: var(--bg-elevated);
+    color: var(--text-dim);
+    font-size: 11px;
+}
+
+.ttl-human-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+}
+
+.ttl-human-grid .field {
+    margin: 0;
+}
+
+.ttl-human-grid .input {
+    text-align: center;
+}
+
+.ttl-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 4px 0 8px;
+}
+
+.ttl-preset-btn {
+    padding: 5px 10px;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    background: var(--bg-elevated);
+    color: var(--text);
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+}
+
+.ttl-preset-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
 .dot {
     flex-shrink: 0;
     width: 8px;
@@ -2119,7 +2249,8 @@ textarea.input {
 
 /* ---------- Modal ---------- */
 
-.modal-backdrop {
+.modal-backdrop,
+.modal-overlay {
     position: fixed;
     inset: 0;
     z-index: 100;

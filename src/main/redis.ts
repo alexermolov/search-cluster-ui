@@ -1,6 +1,7 @@
 import Redis, { Cluster } from 'ioredis'
 import type { RedisKeysScanInput } from '../shared/ipc'
 import type {
+  RedisClusterNodeInfo,
   RedisConnectionInput,
   RedisKeyDetail,
   RedisKeyEntry,
@@ -692,4 +693,70 @@ export async function runRedisCommand(config: RedisConfig, command: string): Pro
       remaining: REDIS_COMMAND_RESULT_LIMIT,
     }),
   )
+}
+
+export async function setRedisKeyTtl(config: RedisConfig, key: string, ttlMs: number): Promise<void> {
+  if (!key.trim()) throw new Error('A Redis key is required')
+  if (!Number.isInteger(ttlMs) || ttlMs < -1)
+    throw new Error('TTL must be -1 (no expiration) or a non-negative number of milliseconds')
+  return withRedis(config, async (client) => {
+    if (ttlMs === -1) {
+      await client.persist(key)
+    } else {
+      await client.pexpire(key, ttlMs)
+    }
+  })
+}
+
+export async function renameRedisKey(config: RedisConfig, oldKey: string, newKey: string): Promise<void> {
+  if (!oldKey.trim() || !newKey.trim()) throw new Error('Both old and new key names are required')
+  return withRedis(config, async (client) => {
+    const result = await client.call('RENAME', oldKey, newKey)
+    if (result !== 'OK') throw new Error('RENAME failed')
+  })
+}
+
+function parseClusterNodesRaw(raw: string): RedisClusterNodeInfo[] {
+  const nodes: RedisClusterNodeInfo[] = []
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue
+    const parts = line.split(' ')
+    if (parts.length < 8) continue
+    const [id, address, flagsRaw, masterNodeId, pingSent, pongRecv, epochRaw, linkStateRaw, ...slotFields] = parts
+    const hostPort = address.split(':')[0] ?? address
+    const portMatch = address.match(/:(\d+)/)
+    const port = portMatch ? Number(portMatch[1]) : 0
+    const flags = flagsRaw.split(',')
+    const role = flags.includes('master') ? 'master' : flags.includes('slave') ? 'slave' : null
+    const slots: Array<[number, number] | number> = []
+    for (const field of slotFields) {
+      if (field.includes('-')) {
+        const [start, end] = field.split('-').map(Number)
+        slots.push([start, end])
+      } else if (/^\d+$/.test(field)) {
+        slots.push(Number(field))
+      }
+    }
+    nodes.push({
+      id,
+      host: hostPort,
+      port,
+      flags,
+      role,
+      masterNodeId: masterNodeId === '-' ? null : masterNodeId,
+      lastPingSent: Number(pingSent) || null,
+      lastPongRecv: Number(pongRecv) || null,
+      epoch: Number(epochRaw) || 0,
+      linkState: linkStateRaw === 'connected' || linkStateRaw === 'disconnected' ? linkStateRaw : null,
+      slots,
+    })
+  }
+  return nodes
+}
+
+export async function fetchRedisClusterNodes(config: RedisConfig): Promise<RedisClusterNodeInfo[]> {
+  return withRedis(config, async (client) => {
+    const raw = await client.call('CLUSTER', 'NODES')
+    return parseClusterNodesRaw(String(raw))
+  })
 }

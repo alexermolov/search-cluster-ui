@@ -151,6 +151,14 @@ const api: ElectronApi = {
     ipcRenderer.invoke(IPC.RedisCommand, connectionId, command),
   fetchRedisServerInfo: (connectionId) =>
     ipcRenderer.invoke(IPC.RedisServerInfo, connectionId),
+  selectRedisDb: (connectionId, db) =>
+    ipcRenderer.invoke(IPC.RedisSelectDb, connectionId, db),
+  setRedisKeyTtl: (connectionId, key, ttlMs) =>
+    ipcRenderer.invoke(IPC.RedisKeyTtlSet, connectionId, key, ttlMs),
+  renameRedisKey: (connectionId, oldKey, newKey) =>
+    ipcRenderer.invoke(IPC.RedisKeyRename, connectionId, oldKey, newKey),
+  fetchRedisClusterNodes: (connectionId) =>
+    ipcRenderer.invoke(IPC.RedisClusterNodes, connectionId),
   exportConnections: () => ipcRenderer.invoke(IPC.ConnectionsExport),
   importConnections: () => ipcRenderer.invoke(IPC.ConnectionsImport),
   exportKafkaConnections: () =>

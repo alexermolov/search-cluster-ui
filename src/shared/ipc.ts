@@ -25,6 +25,7 @@ import type {
   StoredKafkaConnection,
   KafkaPartitionInfo,
   KafkaConsumerGroupInfo,
+  RedisClusterNodeInfo,
   RedisConnectionInput,
   RedisKeyDetail,
   RedisKeyPage,
@@ -41,6 +42,10 @@ import type { KafkaConnectionInput } from './types'
 
 export const IPC = {
   RequestCancel: 'request:cancel',
+  RedisSelectDb: 'redis:select-db',
+  RedisKeyTtlSet: 'redis:key-ttl-set',
+  RedisKeyRename: 'redis:key-rename',
+  RedisClusterNodes: 'redis:cluster-nodes',
   ConnectionsList: 'connections:list',
   ConnectionsSave: 'connections:save',
   ConnectionsDelete: 'connections:delete',
@@ -448,6 +453,10 @@ export interface ElectronApi {
   deleteRedisKey(connectionId: string, key: string): Promise<void>
   runRedisCommand(connectionId: string, command: string): Promise<unknown>
   fetchRedisServerInfo(connectionId: string): Promise<RedisServerInfo>
+  selectRedisDb(connectionId: string, db: number): Promise<unknown>
+  setRedisKeyTtl(connectionId: string, key: string, ttlMs: number): Promise<void>
+  renameRedisKey(connectionId: string, oldKey: string, newKey: string): Promise<void>
+  fetchRedisClusterNodes(connectionId: string): Promise<RedisClusterNodeInfo[]>
   exportConnections(): Promise<string | null>
   importConnections(): Promise<StoredConnection[]>
   exportKafkaConnections(): Promise<string | null>

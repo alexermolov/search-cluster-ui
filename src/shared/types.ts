@@ -141,6 +141,20 @@ export interface RedisKeyDetail extends RedisKeyEntry {
   truncated: boolean
 }
 
+export interface RedisClusterNodeInfo {
+  id: string
+  host: string
+  port: number
+  flags: string[]
+  role: 'master' | 'slave' | null
+  masterNodeId: string | null
+  slots: Array<[number, number] | number>
+  lastPingSent: number | null
+  lastPongRecv: number | null
+  epoch: number
+  linkState: 'connected' | 'disconnected' | null
+}
+
 export type RedisKeySaveInput = {
   key: string
   ttlMs: number
