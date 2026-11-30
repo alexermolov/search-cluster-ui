@@ -299,11 +299,12 @@ export interface ElectronApi {
   ): Promise<Record<string, unknown>>
   deleteIndex(connectionId: string, indexName: string): Promise<void>
   clearIndex(connectionId: string, indexName: string): Promise<{ deleted: number; failures: unknown[] }>
-  deleteDocument(connectionId: string, indexName: string, docId: string): Promise<void>
+  deleteDocument(connectionId: string, indexName: string, docId: string, routing?: string): Promise<void>
   getDocument(
     connectionId: string,
     indexName: string,
     docId: string,
+    routing?: string,
     requestId?: string,
   ): Promise<Record<string, unknown>>
   /** PUT /{index}/_doc/{id} — full replace of the document source. */
@@ -312,12 +313,14 @@ export interface ElectronApi {
     indexName: string,
     docId: string,
     source: Record<string, unknown>,
+    routing?: string,
   ): Promise<Record<string, unknown>>
   /** POST /{index}/_doc — create with a cluster-generated ID. */
   createDocument(
     connectionId: string,
     indexName: string,
     source: Record<string, unknown>,
+    routing?: string,
   ): Promise<Record<string, unknown>>
   bulk(connectionId: string, input: BulkInput): Promise<BulkResult>
   /**

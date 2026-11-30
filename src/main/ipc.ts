@@ -495,27 +495,27 @@ export function registerIpcHandlers(
   )
   ipcMain.handle(
     IPC.ClusterDocumentDelete,
-    (_e, id: string, indexName: string, docId: string) =>
-      clientFor(id).deleteDocument(indexName, docId),
+    (_e, id: string, indexName: string, docId: string, routing?: string) =>
+      clientFor(id).deleteDocument(indexName, docId, routing),
   )
   ipcMain.handle(
     IPC.ClusterDocumentGet,
-    (_e, id: string, indexName: string, docId: string, requestId?: string) => {
+    (_e, id: string, indexName: string, docId: string, routing?: string, requestId?: string) => {
       const signal = aborts.signalFor(requestId)
       return clientFor(id)
-        .getDocument(indexName, docId, signal)
+        .getDocument(indexName, docId, routing, signal)
         .finally(() => aborts.release(requestId))
     },
   )
   ipcMain.handle(
     IPC.ClusterDocumentSave,
-    (_e, id: string, indexName: string, docId: string, source: Record<string, unknown>) =>
-      clientFor(id).saveDocument(indexName, docId, source),
+    (_e, id: string, indexName: string, docId: string, source: Record<string, unknown>, routing?: string) =>
+      clientFor(id).saveDocument(indexName, docId, source, routing),
   )
   ipcMain.handle(
     IPC.ClusterDocumentCreate,
-    (_e, id: string, indexName: string, source: Record<string, unknown>) =>
-      clientFor(id).createDocument(indexName, source),
+    (_e, id: string, indexName: string, source: Record<string, unknown>, routing?: string) =>
+      clientFor(id).createDocument(indexName, source, routing),
   )
   ipcMain.handle(IPC.ClusterBulk, (_e, id: string, input: BulkInput) =>
     clientFor(id).bulk(input.index ?? null, input.ndjson),

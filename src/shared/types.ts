@@ -286,6 +286,8 @@ export interface SearchHit {
   _id: string
   _score: number | null
   _source: Record<string, unknown>
+  /** Routing value used when the document was indexed (required for indices with custom routing). */
+  _routing?: string
   /** Highlight fragments per field; values contain <em> markers from the cluster. */
   highlight?: Record<string, string[]>
 }

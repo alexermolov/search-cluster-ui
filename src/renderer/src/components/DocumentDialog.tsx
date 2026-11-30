@@ -10,6 +10,8 @@ interface Props {
   docId: string | null;
   /** Initial source when known (e.g. from a search hit); otherwise fetched. */
   initialSource?: Record<string, unknown> | null;
+  /** Routing value required for indices with custom routing. */
+  routing?: string | null;
   onClose: () => void;
   /** Called after a successful save/create. */
   onSaved: () => void;
@@ -25,6 +27,7 @@ export function DocumentDialog({
   indexName,
   docId,
   initialSource = null,
+  routing,
   onClose,
   onSaved,
 }: Props) {
@@ -43,7 +46,7 @@ export function DocumentDialog({
     let cancelled = false;
     setLoading(true);
     api
-      .getDocument(connectionId, indexName, docId)
+      .getDocument(connectionId, indexName, docId, routing ?? undefined)
       .then((source) => {
         if (!cancelled) setText(JSON.stringify(source, null, 2));
       })
@@ -76,12 +79,13 @@ export function DocumentDialog({
     setError(null);
     try {
       const res = creating
-        ? await api.createDocument(connectionId, indexName, source)
+        ? await api.createDocument(connectionId, indexName, source, routing ?? undefined)
         : await api.saveDocument(
             connectionId,
             indexName,
             docId as string,
             source,
+            routing ?? undefined,
           );
       const newId = creating && typeof res._id === "string" ? res._id : null;
       if (newId) {

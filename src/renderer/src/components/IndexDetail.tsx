@@ -22,7 +22,7 @@ interface SectionProps {
 type PendingAction =
   | { kind: "delete" }
   | { kind: "clear" }
-  | { kind: "delete-doc"; docId: string }
+  | { kind: "delete-doc"; docId: string; routing?: string }
   | { kind: "open" }
   | { kind: "close" }
   | { kind: "remove-alias"; alias: string };
@@ -62,6 +62,7 @@ export function IndexDetailView({ indexName, onBack }: Props) {
   const [editDoc, setEditDoc] = useState<{
     docId: string;
     source: Record<string, unknown>;
+    routing?: string;
   } | null>(null);
   const [newDocOpen, setNewDocOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -181,7 +182,7 @@ export function IndexDetailView({ indexName, onBack }: Props) {
         return;
       }
       if (action.kind === "delete-doc") {
-        await api.deleteDocument(activeId, indexName, action.docId);
+        await api.deleteDocument(activeId, indexName, action.docId, action.routing);
         setPending(null);
         reload();
         await refreshCluster();
@@ -401,7 +402,7 @@ export function IndexDetailView({ indexName, onBack }: Props) {
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
-                          setEditDoc({ docId: h._id, source: h._source });
+                          setEditDoc({ docId: h._id, source: h._source, routing: h._routing });
                         }}
                       >
                         ✎
@@ -412,7 +413,7 @@ export function IndexDetailView({ indexName, onBack }: Props) {
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
-                          setPending({ kind: "delete-doc", docId: h._id });
+                          setPending({ kind: "delete-doc", docId: h._id, routing: h._routing });
                         }}
                       >
                         ✕
@@ -586,6 +587,7 @@ export function IndexDetailView({ indexName, onBack }: Props) {
           indexName={indexName}
           docId={editDoc.docId}
           initialSource={editDoc.source}
+          routing={editDoc.routing}
           onClose={() => setEditDoc(null)}
           onSaved={() => {
             reload();

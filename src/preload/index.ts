@@ -28,14 +28,14 @@ const api: ElectronApi = {
     ipcRenderer.invoke(IPC.ClusterIndexDelete, connectionId, indexName),
   clearIndex: (connectionId, indexName) =>
     ipcRenderer.invoke(IPC.ClusterIndexClear, connectionId, indexName),
-  deleteDocument: (connectionId, indexName, docId) =>
-    ipcRenderer.invoke(IPC.ClusterDocumentDelete, connectionId, indexName, docId),
-  getDocument: (connectionId, indexName, docId, requestId) =>
-    ipcRenderer.invoke(IPC.ClusterDocumentGet, connectionId, indexName, docId, requestId),
-  saveDocument: (connectionId, indexName, docId, source) =>
-    ipcRenderer.invoke(IPC.ClusterDocumentSave, connectionId, indexName, docId, source),
-  createDocument: (connectionId, indexName, source) =>
-    ipcRenderer.invoke(IPC.ClusterDocumentCreate, connectionId, indexName, source),
+  deleteDocument: (connectionId, indexName, docId, routing) =>
+    ipcRenderer.invoke(IPC.ClusterDocumentDelete, connectionId, indexName, docId, routing),
+  getDocument: (connectionId, indexName, docId, routing, requestId) =>
+    ipcRenderer.invoke(IPC.ClusterDocumentGet, connectionId, indexName, docId, routing, requestId),
+  saveDocument: (connectionId, indexName, docId, source, routing) =>
+    ipcRenderer.invoke(IPC.ClusterDocumentSave, connectionId, indexName, docId, source, routing),
+  createDocument: (connectionId, indexName, source, routing) =>
+    ipcRenderer.invoke(IPC.ClusterDocumentCreate, connectionId, indexName, source, routing),
   bulk: (connectionId, input) => ipcRenderer.invoke(IPC.ClusterBulk, connectionId, input),
   exportSearch: (connectionId, input, format, options, requestId) =>
     ipcRenderer.invoke(IPC.ClusterExport, connectionId, input, format, options, requestId),

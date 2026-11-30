@@ -191,6 +191,7 @@ export function QueryTabView({
     index: string;
     docId: string;
     source: Record<string, unknown>;
+    routing?: string;
   } | null>(null);
   const [explainDoc, setExplainDoc] = useState<{
     index: string;
@@ -926,6 +927,7 @@ export function QueryTabView({
                                     index: h._index,
                                     docId: h._id,
                                     source: h._source,
+                                    routing: h._routing,
                                   })
                                 }
                               >
@@ -1082,6 +1084,7 @@ export function QueryTabView({
                                           index: h._index,
                                           docId: h._id,
                                           source: h._source,
+                                          routing: h._routing,
                                         })
                                       }
                                     >
@@ -1138,6 +1141,7 @@ export function QueryTabView({
           indexName={editDoc.index}
           docId={editDoc.docId}
           initialSource={editDoc.source}
+          routing={editDoc.routing}
           onClose={() => setEditDoc(null)}
           onSaved={() => {
             if (lastQuery)

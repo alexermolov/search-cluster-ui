@@ -51,20 +51,23 @@ export interface ClusterClient {
   ): Promise<Record<string, unknown>>
   deleteIndex(indexName: string): Promise<void>
   clearIndex(indexName: string): Promise<{ deleted: number; failures: unknown[] }>
-  deleteDocument(indexName: string, docId: string): Promise<void>
+  deleteDocument(indexName: string, docId: string, routing?: string): Promise<void>
   getDocument(
     indexName: string,
     docId: string,
+    routing?: string,
     signal?: AbortSignal,
   ): Promise<Record<string, unknown>>
   saveDocument(
     indexName: string,
     docId: string,
     source: Record<string, unknown>,
+    routing?: string,
   ): Promise<Record<string, unknown>>
   createDocument(
     indexName: string,
     source: Record<string, unknown>,
+    routing?: string,
   ): Promise<Record<string, unknown>>
   bulk(index: string | null, ndjson: string, signal?: AbortSignal): Promise<BulkResult>
   msearch(index: string | null, ndjson: string, signal?: AbortSignal): Promise<MsearchResults>
@@ -285,6 +288,7 @@ export abstract class BaseClusterClient implements ClusterClient {
       _id: String(h?._id ?? ''),
       _score: h?._score ?? null,
       _source: (h?._source ?? {}) as Record<string, unknown>,
+      _routing: h?._routing != null ? String(h._routing) : undefined,
       highlight: (h?.highlight ?? undefined) as Record<string, string[]> | undefined,
     }))
   }
@@ -306,10 +310,11 @@ export abstract class BaseClusterClient implements ClusterClient {
     return { deleted: res?.deleted ?? 0, failures: res?.failures ?? [] }
   }
 
-  async deleteDocument(indexName: string, docId: string): Promise<void> {
+  async deleteDocument(indexName: string, docId: string, routing?: string): Promise<void> {
+    const routingParam = routing ? `&routing=${encodeURIComponent(routing)}` : ''
     const res = await this.http.request<any>(
       'DELETE',
-      `/${encodeURIComponent(indexName)}/_doc/${encodeURIComponent(docId)}?refresh=true`,
+      `/${encodeURIComponent(indexName)}/_doc/${encodeURIComponent(docId)}?refresh=true${routingParam}`,
     )
     if (res?.result === 'not_found') throw new Error('Document not found')
   }
@@ -317,11 +322,13 @@ export abstract class BaseClusterClient implements ClusterClient {
   async getDocument(
     indexName: string,
     docId: string,
+    routing?: string,
     signal?: AbortSignal,
   ): Promise<Record<string, unknown>> {
+    const routingParam = routing ? `?routing=${encodeURIComponent(routing)}` : ''
     const res = await this.http.request<any>(
       'GET',
-      `/${encodeURIComponent(indexName)}/_doc/${encodeURIComponent(docId)}`,
+      `/${encodeURIComponent(indexName)}/_doc/${encodeURIComponent(docId)}${routingParam}`,
       undefined,
       signal,
     )
@@ -333,10 +340,12 @@ export abstract class BaseClusterClient implements ClusterClient {
     indexName: string,
     docId: string,
     source: Record<string, unknown>,
+    routing?: string,
   ): Promise<Record<string, unknown>> {
+    const routingParam = routing ? `?routing=${encodeURIComponent(routing)}` : ''
     return this.http.request<any>(
       'PUT',
-      `/${encodeURIComponent(indexName)}/_doc/${encodeURIComponent(docId)}`,
+      `/${encodeURIComponent(indexName)}/_doc/${encodeURIComponent(docId)}${routingParam}`,
       source,
     )
   }
@@ -344,8 +353,10 @@ export abstract class BaseClusterClient implements ClusterClient {
   async createDocument(
     indexName: string,
     source: Record<string, unknown>,
+    routing?: string,
   ): Promise<Record<string, unknown>> {
-    return this.http.request<any>('POST', `/${encodeURIComponent(indexName)}/_doc`, source)
+    const routingParam = routing ? `?routing=${encodeURIComponent(routing)}` : ''
+    return this.http.request<any>('POST', `/${encodeURIComponent(indexName)}/_doc${routingParam}`, source)
   }
 
   async bulk(index: string | null, ndjson: string, signal?: AbortSignal): Promise<BulkResult> {
