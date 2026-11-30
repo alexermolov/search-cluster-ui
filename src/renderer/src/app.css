@@ -973,6 +973,49 @@ body {
     font: 11px/1.4 var(--mono);
 }
 
+.kafka-headers-editor {
+    margin-top: 6px;
+}
+
+.kafka-headers-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+}
+
+.kafka-headers-header span {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-dim);
+}
+
+.kafka-headers-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 160px;
+    overflow-y: auto;
+}
+
+.kafka-headers-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.kafka-headers-row input {
+    flex: 1;
+    min-width: 0;
+}
+
+.kafka-headers-row .btn-danger {
+    padding: 4px 8px;
+    font-size: 16px;
+    line-height: 1;
+}
+
 @media (max-width: 850px) {
     .kafka-content {
         grid-template-columns: 190px minmax(0, 1fr);
@@ -2195,6 +2238,18 @@ textarea.input {
 
 .tools-header h2 {
     margin: 0;
+}
+
+/* Native datetime picker: intrinsic width inside the header flex row and
+   a matching native color scheme (calendar icon) for dark/light themes. */
+.tools-datetime {
+    width: auto;
+    flex-shrink: 0;
+    color-scheme: dark;
+}
+
+:root[data-theme="light"] .tools-datetime {
+    color-scheme: light;
 }
 
 .tools-base {

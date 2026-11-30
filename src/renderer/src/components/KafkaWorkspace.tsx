@@ -19,6 +19,11 @@ import type {
   KafkaTopicCreateInput,
 } from "../../../shared/ipc";
 import { api, errorMessage } from "../api";
+import {
+  type KafkaHeader,
+  KafkaHeadersEditor,
+  headersToRecord,
+} from "./KafkaHeadersEditor";
 import { JsonEditor } from "./JsonEditor";
 import { JsonView } from "./JsonView";
 import { CommandPalettePanel, useKafkaPaletteCommands } from "./CommandPalette";
@@ -443,6 +448,7 @@ type KafkaProduceDraft = {
   thriftProfileId: string;
   avroProfileId: string;
   protobufProfileId: string;
+  headers: KafkaHeader[];
 };
 
 const EMPTY_KAFKA_PRODUCE_DRAFT: KafkaProduceDraft = {
@@ -452,6 +458,7 @@ const EMPTY_KAFKA_PRODUCE_DRAFT: KafkaProduceDraft = {
   thriftProfileId: "",
   avroProfileId: "",
   protobufProfileId: "",
+  headers: [],
 };
 
 function KafkaProduceDialog({
@@ -578,6 +585,7 @@ function KafkaProduceDialog({
           draft.format === "protobuf" && protobufProfile
             ? { proto: protobufProfile.proto, messageName: protobufProfile.messageName }
             : undefined,
+        headers: headersToRecord(draft.headers),
       });
       onClose();
     } catch (reason) {
@@ -830,6 +838,14 @@ function KafkaProduceDialog({
         )}
 
         {error && <div className="banner banner-error">{error}</div>}
+
+        <div className="field">
+          <KafkaHeadersEditor
+            headers={draft.headers}
+            onChange={(headers) => onDraftChange({ headers })}
+          />
+        </div>
+
         <div className="modal-footer">
           <span className="spacer" />
           <button className="btn" onClick={onClose}>

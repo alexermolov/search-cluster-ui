@@ -207,6 +207,7 @@ export interface KafkaMessageProduceInput {
   thrift?: { idl: string; structName: string; protocol?: 'binary' | 'compact' }
   avro?: { schema: string }
   protobuf?: { proto: string; messageName: string }
+  headers?: Record<string, string>
 }
 
 export interface KafkaBatchProduceInput {
@@ -220,6 +221,7 @@ export interface KafkaBatchProduceInput {
   count: number
   threads: number
   batchSize: number
+  headers?: Record<string, string>
 }
 
 export interface RedisKeysScanInput {

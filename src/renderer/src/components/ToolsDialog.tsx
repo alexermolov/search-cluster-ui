@@ -169,11 +169,15 @@ interface Props {
 }
 
 /**
- * Tools modal: reference of date/time formats. "Now" fills every field with
- * the current instant rendered in that format; each value is copyable.
+ * Tools modal: reference of date/time formats. Values are generated from a
+ * base instant: the current time ("Now") or a specific date & time picked
+ * via the datetime picker; "Now" also clears the picker. Each value is
+ * copyable.
  */
 export function ToolsDialog({ open, onClose }: Props) {
   const [now, setNow] = useState(() => new Date());
+  // datetime-local value of the picked base instant; "" means "use now".
+  const [picked, setPicked] = useState("");
 
   useEffect(() => {
     if (!open) return;
@@ -187,7 +191,13 @@ export function ToolsDialog({ open, onClose }: Props) {
 
   if (!open) return null;
 
-  const groups = buildGroups(now);
+  // datetime-local values carry no offset, so Date() parses them as local
+  // time, matching what the user picked in the calendar.
+  const pickedDate = picked ? new Date(picked) : null;
+  const base =
+    pickedDate && !Number.isNaN(pickedDate.getTime()) ? pickedDate : now;
+
+  const groups = buildGroups(base);
 
   return (
     <div
@@ -203,12 +213,26 @@ export function ToolsDialog({ open, onClose }: Props) {
           <button className="btn" onClick={onClose}>
             Close
           </button>
-          <button className="btn btn-primary" onClick={() => setNow(new Date())}>
+          <input
+            type="datetime-local"
+            className="input tools-datetime"
+            step={1}
+            title="Base date & time for all formats (Now resets it to the current instant)"
+            value={picked}
+            onChange={(e) => setPicked(e.target.value)}
+          />
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              setPicked("");
+              setNow(new Date());
+            }}
+          >
             Now
           </button>
         </div>
         <div className="tools-base">
-          Base instant: <span className="mono">{now.toString()}</span>
+          Base instant: <span className="mono">{base.toString()}</span>
         </div>
         <div className="tools-content">
           {groups.map((group) => (

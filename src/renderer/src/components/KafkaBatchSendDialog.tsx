@@ -4,6 +4,11 @@ import type { KafkaBatchProduceInput } from "../../../shared/ipc";
 import { errorMessage } from "../api";
 import { JsonEditor } from "./JsonEditor";
 import { BatchSendHelpDialog } from "./BatchSendHelpDialog";
+import {
+  type KafkaHeader,
+  KafkaHeadersEditor,
+  headersToRecord,
+} from "./KafkaHeadersEditor";
 
 export type KafkaBatchProduceDraft = {
   key: string;
@@ -15,6 +20,7 @@ export type KafkaBatchProduceDraft = {
   count: number;
   threads: number;
   batchSize: number;
+  headers: KafkaHeader[];
 };
 
 interface Props {
@@ -170,6 +176,7 @@ export function KafkaBatchSendDialog({
         count: draft.count,
         threads: draft.threads,
         batchSize: draft.batchSize,
+        headers: headersToRecord(draft.headers),
       });
       setResult(res);
     } catch (reason) {
@@ -217,7 +224,7 @@ export function KafkaBatchSendDialog({
                 const format = e.target.value as KafkaBatchProduceDraft["format"];
                 const wasJsonLike = draft.format === "json" || draft.format === "thrift" || draft.format === "avro" || draft.format === "protobuf";
                 const isBinaryLike = format === "base64" || format === "hex";
-                const isJsonLike = format === "json" || format === "thrift" || format === "avro" || format === "protobuf";
+                const isJsonLike = format === "json" || draft.format === "thrift" || draft.format === "avro" || format === "protobuf";
                 const wasBinaryLike = draft.format === "base64" || draft.format === "hex";
                 if ((wasJsonLike && isBinaryLike) || (wasBinaryLike && isJsonLike)) {
                   onDraftChange({ format, value: "" });
@@ -281,7 +288,7 @@ export function KafkaBatchSendDialog({
 
         {draft.format === "json" && (
           <div className="field">
-            <span>JSON value</span>
+            <span>JSON payload</span>
             <JsonEditor
               value={draft.value}
               onChange={(value) => onDraftChange({ value })}
@@ -303,7 +310,7 @@ export function KafkaBatchSendDialog({
                   onDraftChange({ thriftProfileId: e.target.value })
                 }
               >
-                <option value="">— Select profile —</option>
+                <option value="">— Select —</option>
                 {profiles.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -312,7 +319,7 @@ export function KafkaBatchSendDialog({
               </select>
               {profiles.length === 0 && (
                 <span className="muted">
-                  Create a profile in the decode toolbar first
+                  Create a profile in the Thrift profiles panel first
                 </span>
               )}
               {draft.thriftProfileId &&
@@ -323,7 +330,7 @@ export function KafkaBatchSendDialog({
                   if (!p) return null;
                   return (
                     <span className="muted">
-                      {p.structName} ·{" "}
+                      {p.structName} · {" "}
                       {p.protocol === "compact"
                         ? "TCompactProtocol"
                         : "TBinaryProtocol"}
@@ -355,7 +362,7 @@ export function KafkaBatchSendDialog({
                   onDraftChange({ avroProfileId: e.target.value })
                 }
               >
-                <option value="">— Select profile —</option>
+                <option value="">— Select —</option>
                 {avroProfiles.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -364,7 +371,7 @@ export function KafkaBatchSendDialog({
               </select>
               {avroProfiles.length === 0 && (
                 <span className="muted">
-                  Create a profile in the decode toolbar first
+                  Create a profile in the Avro profiles panel first
                 </span>
               )}
             </label>
@@ -392,7 +399,7 @@ export function KafkaBatchSendDialog({
                   onDraftChange({ protobufProfileId: e.target.value })
                 }
               >
-                <option value="">— Select profile —</option>
+                <option value="">— Select —</option>
                 {protobufProfiles.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -401,7 +408,7 @@ export function KafkaBatchSendDialog({
               </select>
               {protobufProfiles.length === 0 && (
                 <span className="muted">
-                  Create a profile in the decode toolbar first
+                  Create a profile in the Protobuf profiles panel first
                 </span>
               )}
             </label>
@@ -420,12 +427,12 @@ export function KafkaBatchSendDialog({
 
         <div className="field-row">
           <label className="field">
-            <span>Total events</span>
+            <span>Count</span>
             <input
               className="input mono"
               type="number"
               min={1}
-              max={10000000}
+              max={1000000}
               value={draft.count}
               onChange={(e) =>
                 onDraftChange({ count: Number(e.target.value) })
@@ -458,6 +465,13 @@ export function KafkaBatchSendDialog({
               }
             />
           </label>
+        </div>
+
+        <div className="field">
+          <KafkaHeadersEditor
+            headers={draft.headers}
+            onChange={(headers) => onDraftChange({ headers })}
+          />
         </div>
 
         {error && <div className="banner banner-error">{error}</div>}

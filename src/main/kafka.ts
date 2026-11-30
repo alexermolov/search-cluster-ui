@@ -143,10 +143,10 @@ class CachedClient {
     return producer
   }
 
-  async send(record: { topic: string; messages: { key?: string; value: string | Buffer }[] }): Promise<void> {
+  async send(record: { topic: string; messages: { key?: string; value: string | Buffer; headers?: Record<string, string> }[] }): Promise<void> {
     const attempt = async () => {
       const producer = await this.producer()
-      await producer.send(record)
+      await producer.send(record as any)
     }
     try {
       await attempt()
@@ -601,7 +601,7 @@ async function buildMessageValue(
 export async function produceKafkaMessage(
   cache: KafkaClientCache,
   config: KafkaConnection,
-  { topic, key, value, format, thrift, avro, protobuf }: KafkaMessageProduceInput,
+  { topic, key, value, format, thrift, avro, protobuf, headers }: KafkaMessageProduceInput,
 ): Promise<void> {
   if (!topic.trim()) throw new Error('A Kafka topic is required')
   if (!value) throw new Error('A message value is required')
@@ -611,7 +611,7 @@ export async function produceKafkaMessage(
   const client = cache.get(config)
   await client.send({
     topic: topic.trim(),
-    messages: [{ ...(key !== null ? { key } : {}), value: messageValue }],
+    messages: [{ ...(key !== null ? { key } : {}), value: messageValue, ...(headers ? { headers } : {}) }],
   })
 }
 
@@ -668,7 +668,7 @@ export async function produceKafkaBatch(
 
   const client = cache.get(config)
 
-  const { topic, count, threads, batchSize, key } = input
+  const { topic, count, threads, batchSize, key, headers } = input
   const startTime = Date.now()
 
   const totalBatches = Math.ceil(count / batchSize)
@@ -680,12 +680,12 @@ export async function produceKafkaBatch(
     for (let batchId = workerId; batchId < totalBatches; batchId += threads) {
       const start = batchId * batchSize
       const end = Math.min(start + batchSize, count)
-      const messages: { key?: string; value: string | Buffer }[] = []
+      const messages: { key?: string; value: string | Buffer; headers?: Record<string, string> }[] = []
       for (let i = start; i < end; i++) {
         const idx = i + 1
         const value = encode(input.value, idx)
         const finalKey = key ? applyTemplate(key, idx) : undefined
-        messages.push({ ...(finalKey !== undefined ? { key: finalKey } : {}), value })
+        messages.push({ ...(finalKey !== undefined ? { key: finalKey } : {}), value, ...(headers ? { headers } : {}) })
       }
       try {
         await client.send({ topic: topic.trim(), messages })
