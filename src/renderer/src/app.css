@@ -2845,9 +2845,14 @@ textarea.input {
     background: var(--bg-elevated);
 }
 
+.result-table {
+    table-layout: fixed;
+}
+
 .result-table td .json {
     margin: 8px 10px;
     max-height: 320px;
+    overflow: auto;
     white-space: pre;
 }
 

@@ -91,6 +91,8 @@ export function DocumentDialog({
       if (newId) {
         setSavedId(newId);
         addToast(`Created document ${newId}`, "success");
+      } else {
+        addToast("Document saved", "success");
       }
       onSaved();
       if (!newId) onClose();

@@ -397,6 +397,7 @@ export abstract class BaseClusterClient implements ClusterClient {
             _score: numOrNull(h._score),
             _source: (h._source ?? {}) as Record<string, unknown>,
             highlight: h.highlight as Record<string, string[]> | undefined,
+            _routing: h?._routing != null ? String(h._routing) : undefined,
           })),
           total: extractTotal(r?.hits?.total),
           raw: (r ?? {}) as Record<string, unknown>,
