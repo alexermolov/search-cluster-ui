@@ -310,7 +310,48 @@ function toServerInfo(
   }
 }
 
+function mergeClusterKeyspace(infos: string[]): string {
+  const totals = new Map<string, { keys: number; expires: number; avgTtlWeighted: number }>()
+  for (const info of infos) {
+    for (const [name, value] of Object.entries(parseInfo(info))) {
+      if (!/^db\d+$/.test(name)) continue
+      const fields = Object.fromEntries(value.split(',').map((field) => field.split('=')))
+      const keys = Number(fields.keys) || 0
+      const current = totals.get(name) ?? { keys: 0, expires: 0, avgTtlWeighted: 0 }
+      current.keys += keys
+      current.expires += Number(fields.expires) || 0
+      current.avgTtlWeighted += (Number(fields.avg_ttl) || 0) * keys
+      totals.set(name, current)
+    }
+  }
+  return [...totals.entries()]
+    .map(([name, agg]) => {
+      const avgTtl = agg.keys > 0 ? Math.round(agg.avgTtlWeighted / agg.keys) : 0
+      return `${name}:keys=${agg.keys},expires=${agg.expires},avg_ttl=${avgTtl}`
+    })
+    .join('\n')
+}
+
 async function serverInfo(client: RedisClient): Promise<RedisServerInfo> {
+  if (client instanceof Cluster) {
+    const nodes = client.nodes('master')
+    const primary = nodes[0]
+    if (!primary) throw new Error('Redis Cluster has no reachable master nodes')
+    // Read every section from one master so the metrics all describe the same
+    // node (keyless INFO is otherwise dispatched to a random master), and
+    // aggregate keyspace across masters so the database/key totals cover the
+    // whole cluster.
+    const [server, clients, memory, stats, replication, cpu, ...keyspaceByNode] = await Promise.all([
+      primary.info('server'),
+      primary.info('clients'),
+      primary.info('memory'),
+      primary.info('stats'),
+      primary.info('replication'),
+      primary.info('cpu'),
+      ...nodes.map((node) => node.info('keyspace')),
+    ])
+    return toServerInfo(server, clients, memory, mergeClusterKeyspace(keyspaceByNode), stats, replication, cpu)
+  }
   const [server, clients, memory, keyspace, stats, replication, cpu] = await Promise.all([
     client.info('server'),
     client.info('clients'),
@@ -354,6 +395,37 @@ async function scanNode(
   return node.scan(cursor, 'MATCH', pattern, 'COUNT', count)
 }
 
+// Resolve TYPE/PTTL for a batch of keys against a single connection. Used both
+// for standalone clients and for a single cluster master, so the pipeline never
+// spans several slots allocation groups (which ioredis rejects on clusters).
+async function describeScannedKeys(node: Redis, keys: string[]): Promise<RedisKeyEntry[]> {
+  const entries: RedisKeyEntry[] = []
+  for (let offset = 0; offset < keys.length; offset += REDIS_SCAN_PIPELINE_SIZE) {
+    const batch = keys.slice(offset, offset + REDIS_SCAN_PIPELINE_SIZE)
+    const pipeline = node.pipeline()
+    for (const key of batch) pipeline.type(key).pttl(key)
+    const results = await pipeline.exec()
+    if (!results) throw new Error('Redis did not execute the key metadata pipeline')
+    for (let index = 0; index < batch.length; index += 1) {
+      const [typeError, type] = results[index * 2]
+      const [ttlError, ttlMs] = results[index * 2 + 1]
+      if (typeError) throw typeError
+      if (ttlError) throw ttlError
+      const rawType = String(type)
+      // A key may expire between SCAN and TYPE; "none" means it is gone.
+      // Keep every other type (including module types such as RedisJSON)
+      // so keys of all structures are listed and searchable.
+      if (rawType === 'none') continue
+      entries.push({
+        key: batch[index],
+        type: redisKeyType(rawType),
+        ttlMs: Number(ttlMs),
+      })
+    }
+  }
+  return entries
+}
+
 export async function scanRedisKeys(
   config: RedisConfig,
   input: RedisKeysScanInput,
@@ -372,8 +444,8 @@ export async function scanRedisKeys(
     // reachable regardless of its type.
     let scanCount = REDIS_SCAN_COUNT_HINT
     const deadline = Date.now() + REDIS_SCAN_TIME_BUDGET_MS
-    const keys: string[] = []
     let nextCursor: string
+    let entries: RedisKeyEntry[]
     if (client instanceof Cluster) {
       const nodes = client.nodes('master')
       if (nodes.length === 0) throw new Error('Redis Cluster has no reachable master nodes')
@@ -381,6 +453,12 @@ export async function scanRedisKeys(
       // examines roughly REDIS_SCAN_COUNT_HINT keys in total.
       scanCount = Math.ceil(REDIS_SCAN_COUNT_HINT / nodes.length)
       const cursors = nodes.map(() => '0')
+      // SCAN on a master returns the keys it owns, so keys are grouped by node
+      // and their metadata is queried on that same node. A single pipeline
+      // spanning several masters is rejected by ioredis ("All keys in the
+      // pipeline should belong to the same slots allocation group").
+      const nodeKeys: string[][] = nodes.map(() => [])
+      const collectedKeys = () => nodeKeys.reduce((sum, list) => sum + list.length, 0)
       let pending = nodes.map((_, index) => index)
       if (input.cursor) {
         try {
@@ -402,7 +480,7 @@ export async function scanRedisKeys(
       let rounds = 0
       while (
         pending.length > 0 &&
-        keys.length < count &&
+        collectedKeys() < count &&
         rounds < REDIS_SCAN_MAX_ROUNDS &&
         Date.now() < deadline
       ) {
@@ -411,7 +489,7 @@ export async function scanRedisKeys(
             pending.slice(offset, offset + REDIS_SCAN_CONCURRENCY).map(async (index) => {
               const [cursor, found] = await scanNode(nodes[index], cursors[index], pattern, scanCount)
               cursors[index] = cursor
-              keys.push(...found)
+              nodeKeys[index].push(...found)
             }),
           )
         }
@@ -419,7 +497,12 @@ export async function scanRedisKeys(
         rounds += 1
       }
       nextCursor = pending.length === 0 ? '' : JSON.stringify(cursors)
+      const described = await Promise.all(
+        nodes.map((node, index) => describeScannedKeys(node, nodeKeys[index])),
+      )
+      entries = described.flat()
     } else {
+      const keys: string[] = []
       let cursor = input.cursor || '0'
       let exhausted = false
       let rounds = 0
@@ -436,31 +519,7 @@ export async function scanRedisKeys(
         rounds += 1
       }
       nextCursor = exhausted ? '' : cursor
-    }
-
-    const entries: RedisKeyEntry[] = []
-    for (let offset = 0; offset < keys.length; offset += REDIS_SCAN_PIPELINE_SIZE) {
-      const batch = keys.slice(offset, offset + REDIS_SCAN_PIPELINE_SIZE)
-      const pipeline = client.pipeline()
-      for (const key of batch) pipeline.type(key).pttl(key)
-      const results = await pipeline.exec()
-      if (!results) throw new Error('Redis did not execute the key metadata pipeline')
-      for (let index = 0; index < batch.length; index += 1) {
-        const [typeError, type] = results[index * 2]
-        const [ttlError, ttlMs] = results[index * 2 + 1]
-        if (typeError) throw typeError
-        if (ttlError) throw ttlError
-        const rawType = String(type)
-        // A key may expire between SCAN and TYPE; "none" means it is gone.
-        // Keep every other type (including module types such as RedisJSON)
-        // so keys of all structures are listed and searchable.
-        if (rawType === 'none') continue
-        entries.push({
-          key: batch[index],
-          type: redisKeyType(rawType),
-          ttlMs: Number(ttlMs),
-        })
-      }
+      entries = await describeScannedKeys(client, keys)
     }
     return {
       cursor: nextCursor,
