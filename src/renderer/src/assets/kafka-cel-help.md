@@ -19,6 +19,27 @@ messages for local filtering.
 | `value` | string / null | Decoded message value |
 | `headers` | map | Header name → decoded value |
 
+## JSON payload fields
+
+When `value` or `key` holds a JSON object or array, member and index access
+reach into the parsed payload, so its fields can be compared directly. The raw
+string is still used by the string methods below (`value.contains(...)` keeps
+searching the original text).
+
+```cel
+value.status == 'error'
+value.customer.id > 100
+value.items[0].name == 'first'
+key.tenantId == 'acme'
+```
+
+## Autocompletion
+
+While editing an expression in the search box, suggestions are drawn from the
+messages that are already loaded: `value.<field>`, `value['<field>']`,
+`headers['<name>']`, plus the built-in identifiers, functions and methods.
+Press **Tab** or **Enter** to accept, the arrow keys to move, **Esc** to dismiss.
+
 ## Operators
 
 `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!`, `in`, `+`, `-`, `*`, `/`,

@@ -792,6 +792,66 @@ body {
     white-space: nowrap;
 }
 
+.cel-search {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 180px;
+}
+
+.cel-search > .kafka-search-input {
+    flex: 1;
+    width: 100%;
+    height: 30px;
+    padding: 4px 8px;
+    font-size: 12px;
+}
+
+.cel-suggestions {
+    position: absolute;
+    z-index: 50;
+    top: calc(100% + 4px);
+    right: 0;
+    left: 0;
+    max-height: 240px;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-elevated);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+.cel-suggestion {
+    display: flex;
+    width: 100%;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 6px 10px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+    text-align: left;
+    font: 11px var(--mono);
+}
+
+.cel-suggestion:hover,
+.cel-suggestion.active {
+    background: var(--bg-panel);
+}
+
+.cel-suggestion-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cel-suggestion-detail {
+    flex-shrink: 0;
+    color: var(--text-dim);
+    font-size: 10px;
+}
+
 .kafka-mode {
     min-width: 145px;
 }

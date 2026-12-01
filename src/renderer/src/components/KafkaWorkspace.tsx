@@ -48,6 +48,8 @@ import {
 } from "./KafkaBatchSendDialog";
 import { ToolsDialog } from "./ToolsDialog";
 import { KafkaCelHelpDialog } from "./KafkaCelHelpDialog";
+import { CelSearchInput } from "./CelSearchInput";
+import { collectCelMessageFields } from "../celCompletions";
 
 const EMPTY_TLS: KafkaTlsConfig = {
   enabled: false,
@@ -1392,6 +1394,10 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
       messages.map((message) => JSON.stringify(message).toLocaleLowerCase()),
     [messages],
   );
+  const celMessageFields = useMemo(
+    () => collectCelMessageFields(messages),
+    [messages],
+  );
   const celFilter = useMemo<{
     predicate: CelPredicate | null;
     error: string | null;
@@ -2519,21 +2525,22 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
                         <option value="text">Text</option>
                         <option value="cel">CEL</option>
                       </select>
-                      <input
-                        className="input kafka-search-input"
-                        placeholder={
-                          searchMode === "cel"
-                            ? "e.g. partition == 0 && value.contains('error')"
-                            : "Filter loaded messages or search topic history…"
-                        }
+                      <CelSearchInput
                         value={search}
-                        onChange={(event) => {
+                        onChange={(next) => {
                           cancelSearch();
-                          setSearch(event.target.value);
+                          setSearch(next);
                           setSearchResults(null);
                           setSearchScanned(0);
                         }}
+                        placeholder={
+                          searchMode === "cel"
+                            ? "e.g. value.status == 'error' && partition == 0"
+                            : "Filter loaded messages or search topic history…"
+                        }
                         disabled={!selectedTopic}
+                        enabled={searchMode === "cel"}
+                        fields={celMessageFields}
                       />
                       <button
                         className="btn"

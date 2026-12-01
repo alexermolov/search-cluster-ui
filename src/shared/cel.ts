@@ -580,6 +580,25 @@ function callFunction(name: string, args: CelValue[]): CelValue {
   }
 }
 
+/**
+ * Kafka message `key`/`value` arrive as strings. When the text is a JSON
+ * object or array, member/index access should reach into the parsed payload so
+ * expressions like `value.customer.id` work, while string methods
+ * (`value.contains(...)`) keep operating on the raw text.
+ */
+function coerceJsonValue(value: CelValue): CelValue {
+  if (typeof value !== "string") return value;
+  const trimmed = value.trim();
+  if (trimmed.length < 2) return value;
+  const first = trimmed[0];
+  if (first !== "{" && first !== "[") return value;
+  try {
+    return JSON.parse(trimmed) as CelValue;
+  } catch {
+    return value;
+  }
+}
+
 function evaluate(ast: Ast, context: CelContext): CelValue {
   switch (ast.kind) {
     case "literal":
@@ -608,13 +627,13 @@ function evaluate(ast: Ast, context: CelContext): CelValue {
     case "binary":
       return evaluateBinary(ast.op, ast.left, ast.right, context);
     case "member": {
-      const object = evaluate(ast.object, context);
+      const object = coerceJsonValue(evaluate(ast.object, context));
       if (object === null || object === undefined) return null;
       if (isRecord(object)) return object[ast.property] ?? null;
       return null;
     }
     case "index": {
-      const object = evaluate(ast.object, context);
+      const object = coerceJsonValue(evaluate(ast.object, context));
       const index = evaluate(ast.index, context);
       if (object === null || object === undefined) return null;
       if (Array.isArray(object) && typeof index === "number") {
