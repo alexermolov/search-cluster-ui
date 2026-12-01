@@ -1353,6 +1353,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   const messageRequest = useRef(0);
   const searchRequest = useRef(0);
   const activeSearchId = useRef<string | null>(null);
+  const activeMessageId = useRef<string | null>(null);
   const updateProduceDraft = useCallback(
     (patch: Partial<KafkaProduceDraft>) => {
       setProduceDraft((current) => ({ ...current, ...patch }));
@@ -1425,9 +1426,17 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
     setSearchCancelled(true);
   }, []);
 
+  const cancelMessages = useCallback((): void => {
+    const requestId = activeMessageId.current;
+    if (!requestId) return;
+    activeMessageId.current = null;
+    api.cancelRequest(requestId);
+  }, []);
+
   const reloadTopics = useCallback(
     async (connectionId: string): Promise<void> => {
       cancelSearch();
+      cancelMessages();
       const request = ++topicRequest.current;
       messageRequest.current += 1;
       setLoadingTopics(true);
@@ -1449,7 +1458,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
         if (request === topicRequest.current) setLoadingTopics(false);
       }
     },
-    [cancelSearch],
+    [cancelSearch, cancelMessages],
   );
 
   const reloadConsumerGroups = useCallback(
@@ -1543,6 +1552,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
         setActiveId(next[0]?.id ?? null);
         if (next[0]) await reloadTopics(next[0].id);
         else {
+          cancelMessages();
           topicRequest.current += 1;
           messageRequest.current += 1;
           setTopics([]);
@@ -1586,7 +1596,10 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
       return;
     }
     cancelSearch();
+    cancelMessages();
     const request = ++messageRequest.current;
+    const requestId = `kafka-messages-${active.id}-${request}`;
+    activeMessageId.current = requestId;
     const connectionId = active.id;
     setSelectedTopic(topic);
     if (topic !== selectedTopic) setOffsetPartition(0);
@@ -1605,16 +1618,23 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
               offset: messageOffset.trim(),
             }
           : { topic, limit, mode: fetchMode };
-      const result = await api.fetchKafkaMessages(connectionId, input);
+      const result = await api.fetchKafkaMessages(
+        connectionId,
+        input,
+        requestId,
+      );
       if (request !== messageRequest.current) return;
       setMessages(result.messages);
       setTotalMessages(result.total);
     } catch (reason) {
       if (request !== messageRequest.current) return;
-      setError(errorMessage(reason));
+      if (errorMessage(reason) !== "Request cancelled") {
+        setError(errorMessage(reason));
+      }
       setMessages([]);
       setTotalMessages(0);
     } finally {
+      if (activeMessageId.current === requestId) activeMessageId.current = null;
       if (request === messageRequest.current) setLoadingMessages(false);
     }
   }
@@ -1669,6 +1689,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   useEffect(
     () => () => {
       if (activeSearchId.current) api.cancelRequest(activeSearchId.current);
+      if (activeMessageId.current) api.cancelRequest(activeMessageId.current);
     },
     [],
   );

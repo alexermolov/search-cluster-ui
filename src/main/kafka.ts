@@ -846,13 +846,17 @@ export async function fetchKafkaMessages(
         throw new Error(`Offset must be between ${low} and ${high} for partition ${input.partition}`)
     }
 
-    const perPartitionLimit = Math.ceil(limit / activeOffsets.length)
+    // For `end`/`beginning` we read up to `limit` messages from every partition
+    // and keep the globally correct top `limit`. Dividing the budget across
+    // partitions would miss the newest/oldest messages when they are
+    // concentrated in a single partition or when partitions > limit.
+    const window = BigInt(limit)
     const endOffsets = new Map(
       offsets.map((item) => {
         const low = BigInt(item.low)
         const high = BigInt(item.high)
         if (input.mode === 'beginning') {
-          const end = low + BigInt(perPartitionLimit)
+          const end = low + window
           return [item.partition, end < high ? end : high]
         }
         return [item.partition, high]
@@ -869,12 +873,29 @@ export async function fetchKafkaMessages(
             item.partition === input.partition ? BigInt(input.offset) : high,
           ]
         }
-        const start = high > BigInt(perPartitionLimit) ? high - BigInt(perPartitionLimit) : 0n
+        const start = high > window ? high - window : 0n
         return [item.partition, start > low ? start : low]
       }),
     )
     const messages: KafkaMessage[] = []
     const finished = new Set<number>()
+    // Keep the messages sorted and bounded to `limit` while scanning every
+    // partition window, so memory stays constant regardless of partition count.
+    const newestFirst = input.mode === 'end'
+    const keepTop = (message: KafkaMessage) => {
+      const compare = newestFirst
+        ? compareKafkaMessages
+        : (a: KafkaMessage, b: KafkaMessage) => compareKafkaMessages(b, a)
+      let low = 0
+      let high = messages.length
+      while (low < high) {
+        const middle = Math.floor((low + high) / 2)
+        if (compare(messages[middle], message) <= 0) low = middle + 1
+        else high = middle
+      }
+      messages.splice(low, 0, message)
+      if (messages.length > limit) messages.pop()
+    }
     consumer = client.kafka.consumer({ groupId })
     await consumer.connect()
     await consumer.subscribe({ topic, fromBeginning: true })
@@ -946,13 +967,16 @@ export async function fetchKafkaMessages(
         autoCommit: false,
         partitionsConsumedConcurrently: Math.min(offsets.length, KAFKA_OFFSET_CONCURRENCY),
         eachMessage: async (payload) => {
-          const message = toKafkaMessage(payload)
-          messages.push(message)
+          keepTop(toKafkaMessage(payload))
           resetIdleTimer()
           const end = endOffsets.get(payload.partition)
           if (end !== undefined && BigInt(payload.message.offset) + 1n >= end)
             finished.add(payload.partition)
-          if (messages.length >= limit || finished.size === offsets.length) finish()
+          if (
+            finished.size === offsets.length ||
+            (input.mode === 'offset' && messages.length >= limit)
+          )
+            finish()
         },
       })
       .catch((reason: unknown) => {
@@ -970,11 +994,7 @@ export async function fetchKafkaMessages(
     }
 
     return {
-      messages: messages.sort(
-        input.mode === 'end'
-          ? compareKafkaMessages
-          : (a, b) => compareKafkaMessages(b, a),
-      ),
+      messages,
       total: Number(total),
     }
   } finally {
