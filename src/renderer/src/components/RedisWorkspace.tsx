@@ -907,18 +907,29 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
   );
 
   const activate = useCallback(
-    async (connectionId: string): Promise<void> => {
+    async (
+      connectionId: string,
+      config?: StoredRedisConnection,
+    ): Promise<void> => {
       keyRequest.current += 1;
       detailRequest.current += 1;
       serverRequest.current += 1;
-      const cfg = connections.find((c) => c.id === connectionId);
+      const cfg = config ?? connections.find((c) => c.id === connectionId);
+      const initialDb = cfg?.db ?? 0;
       setActiveId(connectionId);
-      setSelectedDb(cfg?.db ?? 0);
+      setSelectedDb(initialDb);
       setTab("keys");
       setServer(null);
       setClusterNodes(null);
       setSelectedKey(null);
       setCommandOutput([]);
+      // SELECT mutates the cached connection, so re-apply the configured
+      // database before reading keys; otherwise a database picked on a
+      // previous visit would leak into this one. Cluster has a single
+      // implicit database, so SELECT does not apply there.
+      if (cfg?.topology !== "cluster") {
+        await api.selectRedisDb(connectionId, initialDb).catch(() => {});
+      }
       await Promise.all([reloadKeys(connectionId), loadServer(connectionId)]);
     },
     [reloadKeys, loadServer, connections],
@@ -937,9 +948,17 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
         const initialId =
           items.find((c) => c.id === lastId)?.id ?? items[0]?.id ?? null;
         if (initialId) {
+          const initial = items.find((c) => c.id === initialId);
           setActiveId(initialId);
-          void reloadKeysRef.current(initialId);
-          void loadServerRef.current(initialId);
+          setSelectedDb(initial?.db ?? 0);
+          const resync =
+            initial && initial.topology !== "cluster"
+              ? api.selectRedisDb(initialId, initial.db).catch(() => {})
+              : Promise.resolve();
+          void resync.then(() => {
+            void reloadKeysRef.current(initialId);
+            void loadServerRef.current(initialId);
+          });
         }
       })
       .catch((reason: unknown) => setError(errorMessage(reason)));
@@ -968,7 +987,7 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
     const next = await api.listRedisConnections();
     setConnections(next);
     setConnectionEditor(undefined);
-    await activate(saved.id);
+    await activate(saved.id, saved);
   }
 
   async function removeConnection(
@@ -981,7 +1000,7 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
       const next = await api.listRedisConnections();
       setConnections(next);
       if (activeId === connection.id) {
-        if (next[0]) await activate(next[0].id);
+        if (next[0]) await activate(next[0].id, next[0]);
         else {
           keyRequest.current += 1;
           detailRequest.current += 1;
@@ -1346,8 +1365,12 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
                   onChange={(e) => {
                     const db = Number(e.target.value);
                     setSelectedDb(db);
-                    void api.selectRedisDb(active.id, db);
-                    void reloadKeys(active.id, false, keyPattern);
+                    void api
+                      .selectRedisDb(active.id, db)
+                      .catch(() => {})
+                      .then(() =>
+                        reloadKeys(active.id, false, keyPattern),
+                      );
                   }}
                 >
                   {Array.from({ length: 16 }, (_, i) => (

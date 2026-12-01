@@ -101,6 +101,9 @@ function createRedisClient(config: RedisConfig): RedisClient {
     case 'sentinel':
       client = new Redis({
         ...options,
+        // Sentinel resolves the master at runtime; apply the configured
+        // logical database to that connection too.
+        db: config.db,
         sentinels: parseNodes(config.nodes),
         name: config.masterName,
         ...(config.sentinelUsername ? { sentinelUsername: config.sentinelUsername } : {}),
@@ -149,9 +152,27 @@ class RedisClientCache {
 const redisClientCache = new RedisClientCache()
 const connectionPromises = new WeakMap<RedisClient, Promise<void>>()
 
-function waitForRedisReady(client: RedisClient): Promise<void> {
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), timeoutMs)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
+}
+
+function waitForRedisReady(client: RedisClient, timeoutMs: number): Promise<void> {
   return new Promise((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout>
     const cleanup = () => {
+      clearTimeout(timer)
       client.off('ready', onReady)
       client.off('end', onEnd)
     }
@@ -163,17 +184,30 @@ function waitForRedisReady(client: RedisClient): Promise<void> {
       cleanup()
       reject(new Error('Redis connection ended before becoming ready'))
     }
+    timer = setTimeout(() => {
+      cleanup()
+      reject(new Error(`Redis did not become ready within ${timeoutMs} ms`))
+    }, timeoutMs)
     client.once('ready', onReady)
     client.once('end', onEnd)
+    // Guard the gap between the caller's status check and listener setup.
+    if (client.status === 'ready') onReady()
+    else if (client.status === 'end') onEnd()
   })
 }
 
-async function ensureConnected(client: RedisClient): Promise<void> {
+async function ensureConnected(client: RedisClient, timeoutMs: number): Promise<void> {
   if (client.status === 'ready') return
   let connection = connectionPromises.get(client)
   if (!connection) {
     if (client.status === 'end') throw new Error('Redis connection is closed')
-    connection = client.status === 'wait' ? client.connect() : waitForRedisReady(client)
+    connection =
+      client.status === 'wait'
+        ? withTimeout(client.connect(), timeoutMs, `Redis did not connect within ${timeoutMs} ms`)
+        : waitForRedisReady(client, timeoutMs)
+    // Mark the shared promise as handled so a late rejection cannot surface as
+    // an unhandled rejection once every waiter has already timed out.
+    connection.catch(() => {})
     connectionPromises.set(client, connection)
   }
   try {
@@ -193,7 +227,7 @@ export function disconnectRedisClients(): void {
 
 async function withRedis<T>(config: RedisConfig, operation: (client: RedisClient) => Promise<T>): Promise<T> {
   const client = redisClientCache.get(config)
-  await ensureConnected(client)
+  await ensureConnected(client, config.timeoutMs)
   return operation(client)
 }
 
@@ -292,7 +326,7 @@ async function serverInfo(client: RedisClient): Promise<RedisServerInfo> {
 export async function testRedisConnection(config: RedisConfig): Promise<RedisServerInfo> {
   const client = createRedisClient(config)
   try {
-    await ensureConnected(client)
+    await ensureConnected(client, config.timeoutMs)
     await client.ping()
     return serverInfo(client)
   } finally {
