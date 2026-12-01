@@ -23,6 +23,7 @@ import { extractFields, queryCompletionSource } from "../completions";
 import type { FieldInfo } from "../completions";
 import { JsonEditor } from "./JsonEditor";
 import { JsonView } from "./JsonView";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { DocumentDialog } from "./DocumentDialog";
 import { ExplainDialog } from "./ExplainDialog";
 import { ExportDialog } from "./ExportDialog";
@@ -198,6 +199,12 @@ export function QueryTabView({
   const [explainDoc, setExplainDoc] = useState<{
     index: string;
     docId: string;
+  } | null>(null);
+  const [copiedDocId, setCopiedDocId] = useState<string | null>(null);
+  const [pendingDeleteDoc, setPendingDeleteDoc] = useState<{
+    index: string;
+    docId: string;
+    routing?: string;
   } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -531,6 +538,40 @@ export function QueryTabView({
       setPage(0);
       setExpandedId(null);
       void execute(lastQuery, 0, pageSize, highlightOn, next);
+    }
+  }
+
+  function copyDocument(
+    docId: string,
+    source: Record<string, unknown>,
+  ): void {
+    void navigator.clipboard
+      .writeText(JSON.stringify(source, null, 2))
+      .then(() => {
+        setCopiedDocId(docId);
+        window.setTimeout(() => {
+          setCopiedDocId((id) => (id === docId ? null : id));
+        }, 1500);
+      })
+      .catch(() => {
+        // clipboard may be unavailable; silently ignore
+      });
+  }
+
+  async function deleteDocument(
+    indexName: string,
+    docId: string,
+    routing?: string,
+  ): Promise<void> {
+    if (!activeId) return;
+    setPendingDeleteDoc(null);
+    try {
+      await api.deleteDocument(activeId, indexName, docId, routing);
+      addToast(`Deleted document ${docId}`, "success");
+      if (lastQuery)
+        void execute(lastQuery, page, pageSize, highlightOn, profileOn);
+    } catch (e) {
+      addToast(errorMessage(e), "error");
     }
   }
 
@@ -948,6 +989,12 @@ export function QueryTabView({
                             <div className="doc-actions">
                               <button
                                 className="btn"
+                                onClick={() => copyDocument(h._id, h._source)}
+                              >
+                                {copiedDocId === h._id ? "Copied" : "Copy"}
+                              </button>
+                              <button
+                                className="btn"
                                 onClick={() =>
                                   setEditDoc({
                                     index: h._index,
@@ -970,6 +1017,18 @@ export function QueryTabView({
                                 title="Explain the score of this document for the current query"
                               >
                                 Explain
+                              </button>
+                              <button
+                                className="btn btn-danger"
+                                onClick={() =>
+                                  setPendingDeleteDoc({
+                                    index: h._index,
+                                    docId: h._id,
+                                    routing: h._routing,
+                                  })
+                                }
+                              >
+                                Delete
                               </button>
                             </div>
                             <pre className="json">
@@ -1002,6 +1061,53 @@ export function QueryTabView({
                 <summary>
                   <span className="mono muted">{h._index}</span>
                   <span className="mono">{h._id}</span>
+                  <span className="doc-summary-actions">
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      title={`Copy document "${h._id}" to clipboard`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        copyDocument(h._id, h._source);
+                      }}
+                    >
+                      {copiedDocId === h._id ? "✓" : "⧉"}
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      title={`Edit document "${h._id}"`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setEditDoc({
+                          index: h._index,
+                          docId: h._id,
+                          source: h._source,
+                          routing: h._routing,
+                        });
+                      }}
+                    >
+                      ✎
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn danger"
+                      title={`Delete document "${h._id}"`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setPendingDeleteDoc({
+                          index: h._index,
+                          docId: h._id,
+                          routing: h._routing,
+                        });
+                      }}
+                    >
+                      ✕
+                    </button>
+                  </span>
                 </summary>
                 <pre className="json">
                   <JsonView
@@ -1177,6 +1283,29 @@ export function QueryTabView({
             if (lastQuery)
               void execute(lastQuery, page, pageSize, highlightOn, profileOn);
           }}
+        />
+      )}
+
+      {pendingDeleteDoc && (
+        <ConfirmDialog
+          title="Delete document"
+          message={
+            <>
+              Delete document <span className="mono">{pendingDeleteDoc.docId}</span>{" "}
+              from index <span className="mono">{pendingDeleteDoc.index}</span>?
+              This cannot be undone.
+            </>
+          }
+          confirmLabel="Delete"
+          danger
+          onConfirm={() =>
+            void deleteDocument(
+              pendingDeleteDoc.index,
+              pendingDeleteDoc.docId,
+              pendingDeleteDoc.routing,
+            )
+          }
+          onCancel={() => setPendingDeleteDoc(null)}
         />
       )}
 

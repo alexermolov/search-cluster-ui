@@ -371,7 +371,9 @@ function JsonCollapsibleObject({
             return (
               <div
                 key={key}
-                className="json-line"
+                className={
+                  showQuickQuery ? "json-line json-line--query" : "json-line"
+                }
               >
                 <JsonIndent depth={depth} />
                 {!hasToggle && (
@@ -511,7 +513,9 @@ function JsonCollapsibleArray({
             return (
               <div
                 key={i}
-                className="json-line"
+                className={
+                  showQuickQuery ? "json-line json-line--query" : "json-line"
+                }
               >
                 <JsonIndent depth={depth} />
                 {!hasToggle && (
@@ -717,7 +721,12 @@ export function JsonView({
         {text.split("\n").map((line, index) => {
           const query = queries[index];
           return (
-            <span className="json-line" key={index}>
+            <span
+              className={
+                query ? "json-line json-line--query" : "json-line"
+              }
+              key={index}
+            >
               <span
                 className="json-line-content"
                 dangerouslySetInnerHTML={{

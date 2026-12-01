@@ -2186,6 +2186,13 @@ textarea.input {
     white-space: pre;
 }
 
+/* Hovering a queryable line highlights it so it's clear which line the
+   quick-query (magnifier) icon applies to. */
+.json-line--query:hover {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border-radius: 3px;
+}
+
 .json-quick-query {
     position: absolute;
     top: 0;
@@ -3126,6 +3133,7 @@ button.dropdown-item {
 .doc-actions {
     display: flex;
     justify-content: flex-end;
+    gap: 6px;
     margin: 0 10px 8px;
 }
 

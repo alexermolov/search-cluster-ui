@@ -209,10 +209,24 @@ function parseRoles(row: any): string[] {
 }
 
 /**
- * Add `stored_fields: ["_routing"]` to every search body in an _msearch payload
- * (header/body line pairs) that doesn't already specify stored_fields. `_routing`
- * is not part of the default hit response, which breaks edits/deletes on
- * indices that use custom routing.
+ * Ensure a search body both keeps `_source` and requests `_routing`.
+ *
+ * `_routing` is not part of the default hit response, so without it edits and
+ * deletes on custom-routing indices lose the routing value. But supplying
+ * `stored_fields` makes Elasticsearch/OpenSearch drop `_source` from hits
+ * unless it is requested explicitly, which leaves the document viewer empty.
+ */
+function withStoredRoutingBody(parsed: Record<string, unknown>): Record<string, unknown> {
+  if (parsed.stored_fields === undefined) {
+    parsed.stored_fields = ['_routing']
+    if (parsed._source === undefined) parsed._source = true
+  }
+  return parsed
+}
+
+/**
+ * Apply {@link withStoredRoutingBody} to every search body in an _msearch
+ * payload (header/body line pairs) that doesn't already specify stored_fields.
  */
 function withStoredRouting(ndjson: string): string {
   const lines = ndjson.split('\n')
@@ -226,8 +240,7 @@ function withStoredRouting(ndjson: string): string {
       try {
         const parsed = JSON.parse(line) as Record<string, unknown>
         if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) return line
-        if (parsed.stored_fields === undefined) parsed.stored_fields = ['_routing']
-        return JSON.stringify(parsed)
+        return JSON.stringify(withStoredRoutingBody(parsed))
       } catch {
         return line
       }
@@ -338,10 +351,9 @@ export abstract class BaseClusterClient implements ClusterClient {
       ...(body ?? { size: 10 }),
     }
     // `_routing` is not returned in hits by default; request it so edits and
-    // deletes on custom-routing indices keep their routing value.
-    if (requestBody.stored_fields === undefined) {
-      requestBody.stored_fields = ['_routing']
-    }
+    // deletes on custom-routing indices keep their routing value. This also
+    // re-enables `_source`, which `stored_fields` would otherwise suppress.
+    withStoredRoutingBody(requestBody)
     const res = await this.http.request<any>(
       'POST',
       `/${encodeURIComponent(index)}/_search`,
