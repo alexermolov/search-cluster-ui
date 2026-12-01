@@ -99,7 +99,9 @@ export function Workspace() {
             selectedIndex === null && tab === "query" ? "" : "hidden"
           }
         >
-          <QueryPanel />
+          {/* Keyed by connection so switching clusters drops old query
+              results, edit targets and paging state (avoids cross-cluster writes). */}
+          <QueryPanel key={active.id} />
         </div>
         {selectedIndex !== null ? (
           <IndexDetailView indexName={selectedIndex} onBack={closeIndex} />

@@ -327,7 +327,7 @@ export interface SnapshotInfo {
   repository: string
   /** SUCCESS, PARTIAL, FAILED, IN_PROGRESS, ... */
   status: string
-  /** Comma-separated list of indices. */
+  /** Number of indices in the snapshot (`_cat/snapshots` reports a count). */
   indices: string
   /** Human-readable start time as reported by the cluster. */
   startTime: string
@@ -335,7 +335,7 @@ export interface SnapshotInfo {
   endTime: string
   /** Raw duration as reported by the cluster (e.g. '10s'). */
   duration: string
-  /** start_time_millis, for sorting; null when absent. */
+  /** Snapshot start in epoch milliseconds (from `start_epoch`); null when absent. */
   startMillis: number | null
 }
 

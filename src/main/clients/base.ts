@@ -147,25 +147,34 @@ export interface ClusterClient {
   close(): void
 }
 
-const NODE_FIELDS = 'name,ip,version,roles,role,heap.percent,ram.percent,disk.used_percent'
+const NODE_FIELDS = 'name,ip,version,node.role,heap.percent,ram.percent,disk.used_percent'
 const INDEX_FIELDS = 'health,status,index,docs.count,docs.deleted,store.size,pri,rep,uuid'
 const SHARD_FIELDS = 'index,shard,prirep,state,docs,store,ip,node'
+// `_cat/snapshots` has no *_millis columns; it exposes epoch seconds and
+// `indices` is the *count* of indices, not their names.
 const SNAPSHOT_FIELDS =
-  'id,repository,status,indices,start_time,start_time_millis,end_time,end_time_millis,duration'
+  'id,repository,status,indices,start_time,start_epoch,end_time,duration'
 
-// Legacy single-letter codes returned by `_cat/nodes` (h=role) on old clusters.
+/** Inactivity timeout for search/msearch: aggregations on large indices can stay
+ * silent longer than the default 10 s socket timeout. */
+const SEARCH_TIMEOUT_MS = 120_000
+
+// `_cat/nodes` abbreviations for the `node.role`/`role` column. Data tiers
+// (h/w/c/f/s) exist on Elasticsearch 7.10+; older clusters use d/i/m/... only.
 const ROLE_ABBR: Record<string, string> = {
-  c: 'coordinating',
+  h: 'data_hot',
+  w: 'data_warm',
+  c: 'data_cold',
+  f: 'data_frozen',
+  s: 'data_content',
   d: 'data',
-  f: 'frozen',
   i: 'ingest',
   l: 'ml',
   m: 'master',
   r: 'remote_cluster_client',
-  s: 'search',
   t: 'transform',
   v: 'voting_only',
-  w: 'warm',
+  '-': 'coordinating',
 }
 
 function numOrNull(v: unknown): number | null {
@@ -177,19 +186,68 @@ function numOrNull(v: unknown): number | null {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 function parseRoles(row: any): string[] {
-  const roles = row?.roles
-  if (Array.isArray(roles)) return roles.map(String)
-  if (typeof roles === 'string' && roles.trim() !== '' && roles.trim() !== '-') {
-    const value = roles.trim()
-    // Comma-separated full names ("data,ingest") or concatenated abbreviations
-    // ("dim", "m") depending on the cluster version.
-    if (value.includes(',')) return value.split(',').map((r) => r.trim()).filter(Boolean)
-    const mapped = value.split('').map((ch) => ROLE_ABBR[ch])
-    if (mapped.every((r) => r !== undefined)) return mapped as string[]
-    return [value]
+  const roles = row?.roles ?? row?.['node.role'] ?? row?.role
+  if (Array.isArray(roles)) {
+    return roles
+      .map((r) => String(r).trim())
+      .map((r) => ROLE_ABBR[r] ?? r)
+      .filter(Boolean)
   }
-  const legacy = typeof row?.role === 'string' ? row.role : ''
-  return legacy.split('').map((ch: string) => ROLE_ABBR[ch] ?? ch).filter(Boolean)
+  if (typeof roles === 'string') {
+    const value = roles.trim()
+    if (value === '') return []
+    if (value === '-') return ['coordinating']
+    // Comma-separated full names ("data,ingest") or concatenated abbreviations
+    // ("dim", "hs", "m") depending on the cluster version.
+    if (value.includes(',')) return value.split(',').map((r) => r.trim()).filter(Boolean)
+    return value
+      .split('')
+      .map((ch) => ROLE_ABBR[ch] ?? ch)
+      .filter(Boolean)
+  }
+  return []
+}
+
+/**
+ * Add `stored_fields: ["_routing"]` to every search body in an _msearch payload
+ * (header/body line pairs) that doesn't already specify stored_fields. `_routing`
+ * is not part of the default hit response, which breaks edits/deletes on
+ * indices that use custom routing.
+ */
+function withStoredRouting(ndjson: string): string {
+  const lines = ndjson.split('\n')
+  let bodyTurn = false
+  return lines
+    .map((line) => {
+      if (line.trim() === '') return line
+      const isBody = bodyTurn
+      bodyTurn = !bodyTurn
+      if (!isBody) return line
+      try {
+        const parsed = JSON.parse(line) as Record<string, unknown>
+        if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) return line
+        if (parsed.stored_fields === undefined) parsed.stored_fields = ['_routing']
+        return JSON.stringify(parsed)
+      } catch {
+        return line
+      }
+    })
+    .join('\n')
+}
+
+/**
+ * `GET /_index_template` returns `{ index_templates: [{ name, index_template }] }`
+ * and `GET /_component_template` the analogous shape, but some versions/proxies
+ * return a plain name→body map. Normalize both to `[name, body]` pairs.
+ */
+function namedTemplates(res: any, listKey: string, bodyKey: string): Array<[string, any]> {
+  const list = res?.[listKey]
+  if (Array.isArray(list)) {
+    return list
+      .map((e: any) => [String(e?.name ?? ''), e?.[bodyKey] ?? {}] as [string, any])
+      .filter(([name]) => name !== '')
+  }
+  return Object.entries(res ?? {}) as Array<[string, any]>
 }
 
 function extractTotal(total: any): number | null {
@@ -275,17 +333,22 @@ export abstract class BaseClusterClient implements ClusterClient {
   ): Promise<SearchResults> {
     // Ask for an exact hit count unless the caller opted out; otherwise ES caps
     // `hits.total` at 10 000 and the counter/pagination become wrong.
-    const requestBody: Record<string, unknown> =
-      body == null
-        ? { size: 10, track_total_hits: true }
-        : body.track_total_hits === undefined
-          ? { track_total_hits: true, ...body }
-          : body
+    const requestBody: Record<string, unknown> = {
+      track_total_hits: true,
+      ...(body ?? { size: 10 }),
+    }
+    // `_routing` is not returned in hits by default; request it so edits and
+    // deletes on custom-routing indices keep their routing value.
+    if (requestBody.stored_fields === undefined) {
+      requestBody.stored_fields = ['_routing']
+    }
     const res = await this.http.request<any>(
       'POST',
       `/${encodeURIComponent(index)}/_search`,
       requestBody,
       signal,
+      undefined,
+      { timeoutMs: SEARCH_TIMEOUT_MS },
     )
     return {
       total: extractTotal(res?.hits?.total),
@@ -398,7 +461,9 @@ export abstract class BaseClusterClient implements ClusterClient {
   }
 
   async bulk(index: string | null, ndjson: string, signal?: AbortSignal): Promise<BulkResult> {
-    const path = index ? `/${encodeURIComponent(index)}/_bulk` : '/_bulk'
+    const path = index
+      ? `/${encodeURIComponent(index)}/_bulk?refresh=wait_for`
+      : '/_bulk?refresh=wait_for'
     const res = await this.http.request<any>('POST', path, ndjson, signal, 'application/x-ndjson')
     const items = Array.isArray(res?.items) ? res.items : []
     return {
@@ -421,7 +486,14 @@ export abstract class BaseClusterClient implements ClusterClient {
 
   async msearch(index: string | null, ndjson: string, signal?: AbortSignal): Promise<MsearchResults> {
     const path = index ? `/${encodeURIComponent(index)}/_msearch` : '/_msearch'
-    const res = await this.http.request<any>('POST', path, ndjson, signal, 'application/x-ndjson')
+    const res = await this.http.request<any>(
+      'POST',
+      path,
+      withStoredRouting(ndjson),
+      signal,
+      'application/x-ndjson',
+      { timeoutMs: SEARCH_TIMEOUT_MS },
+    )
     const responses = Array.isArray(res?.responses) ? res.responses : []
     return {
       took: numOrNull(res?.took),
@@ -648,16 +720,20 @@ export abstract class BaseClusterClient implements ClusterClient {
             undefined,
             signal,
           )
-          return (rows ?? []).map((r) => ({
-            snapshot: String(r.id ?? ''),
-            repository: repo,
-            status: String(r.status ?? ''),
-            indices: Array.isArray(r.indices) ? r.indices.join(', ') : String(r.indices ?? ''),
-            startTime: String(r.start_time ?? ''),
-            endTime: String(r.end_time ?? ''),
-            duration: String(r.duration ?? ''),
-            startMillis: numOrNull(r.start_time_millis),
-          }))
+          return (rows ?? []).map((r) => {
+            const startEpoch = numOrNull(r.start_epoch)
+            return {
+              snapshot: String(r.id ?? ''),
+              repository: repo,
+              status: String(r.status ?? ''),
+              // `_cat/snapshots` reports the number of indices, not their names.
+              indices: r.indices != null ? String(r.indices) : '',
+              startTime: String(r.start_time ?? ''),
+              endTime: String(r.end_time ?? ''),
+              duration: String(r.duration ?? ''),
+              startMillis: startEpoch != null ? startEpoch * 1000 : null,
+            }
+          })
         } catch {
           return [] // best-effort: skip repositories we cannot list
         }
@@ -788,7 +864,7 @@ export abstract class BaseClusterClient implements ClusterClient {
         undefined,
         signal,
       )
-      return Object.entries(res ?? {})
+      return namedTemplates(res, 'index_templates', 'index_template')
         .map(([name, t]) => ({
           name,
           indexPatterns: Array.isArray(t?.index_patterns) ? t.index_patterns.map(String) : [],
@@ -797,14 +873,9 @@ export abstract class BaseClusterClient implements ClusterClient {
           composedOf: Array.isArray(t?.composed_of) ? t.composed_of.map(String) : [],
           dataStream: t?.data_stream != null ? Boolean(t.data_stream) : null,
           version: numOrNull(t?.version),
-          body: {
-            index_patterns: t?.index_patterns ?? [],
-            ...(t?.priority != null ? { priority: t.priority } : {}),
-            ...(t?.composed_of != null ? { composed_of: t.composed_of } : {}),
-            ...(t?.data_stream != null ? { data_stream: t.data_stream } : {}),
-            ...(t?.version != null ? { version: t.version } : {}),
-            ...(t?.template != null ? { template: t.template } : {}),
-          },
+          // Keep the full definition so round-tripping through the editor does
+          // not drop _meta, allow_auto_create, ignore_missing_component_templates…
+          body: (t ?? {}) as Record<string, unknown>,
         }))
         .sort((a, b) => a.name.localeCompare(b.name))
     } catch (e) {
@@ -844,7 +915,7 @@ export abstract class BaseClusterClient implements ClusterClient {
       undefined,
       signal,
     )
-    return Object.entries(res ?? {})
+    return namedTemplates(res, 'component_templates', 'component_template')
       .map(([name, t]) => ({ name, body: (t ?? {}) as Record<string, unknown> }))
       .sort((a, b) => a.name.localeCompare(b.name))
   }
@@ -941,19 +1012,27 @@ export abstract class BaseClusterClient implements ClusterClient {
     }
     const streams: any[] = Array.isArray(res?.data_streams) ? res.data_streams : []
     const mapped: DataStreamInfo[] = streams.map((ds: any) => {
-        const raw = Array.isArray(ds?.indices) ? ds.indices : []
-        const backing: DataStreamBackingIndex[] = raw.map((i: any) => ({
-            indexName: String(i?.index_name ?? ''),
-            generation: numOrNull(i?.generation),
-            writeIndex: false,
-            status: i?.status != null ? String(i.status) : null,
-          }))
-        const indices: DataStreamBackingIndex[] = backing
+        const raw: any[] = Array.isArray(ds?.indices) ? ds.indices : []
+        const backing = raw
+          .map((i: any) => {
+            const indexName = String(i?.index_name ?? '')
+            // Backing index names end in "-<generation>"; the API omits the field.
+            const match = /-(\d{6,})$/.exec(indexName)
+            return {
+              indexName,
+              generation: match ? Number(match[1]) : null,
+              status: i?.status != null ? String(i.status) : null,
+            }
+          })
           .filter((i) => i.indexName !== '')
-          .sort((a, b) => (a.generation ?? 0) - (b.generation ?? 0))
-        // The highest generation backing index accepts writes.
-        const maxGen = indices.reduce((m, i) => Math.max(m, i.generation ?? 0), -1)
-        for (const i of indices) if (i.generation === maxGen) i.writeIndex = true
+        // `GET /_data_stream` lists backing indices oldest-first, so the last
+        // entry — not the highest generation field — is the write index.
+        const indices: DataStreamBackingIndex[] = backing.map((i, idx) => ({
+          indexName: i.indexName,
+          generation: i.generation,
+          writeIndex: idx === backing.length - 1,
+          status: i.status,
+        }))
         return {
           name: String(ds?.name ?? ''),
           timestampField:
@@ -986,9 +1065,11 @@ export abstract class BaseClusterClient implements ClusterClient {
 
   /** Elasticsearch ILM explain; OpenSearch overrides this with ISM. */
   async ilmExplain(signal?: AbortSignal): Promise<IlmIndexStatus[]> {
+    // `age` is only present with ?human; without it the response carries
+    // `phase_time` (a timestamp) instead, which is not an age.
     const res = await this.http.request<Record<string, any>>(
       'GET',
-      '/_ilm/explain',
+      '/_ilm/explain?human',
       undefined,
       signal,
     )
@@ -1001,7 +1082,7 @@ export abstract class BaseClusterClient implements ClusterClient {
         phase: v?.phase != null ? String(v.phase) : null,
         action: v?.action != null ? String(v.action) : null,
         step: v?.step != null ? String(v.step) : null,
-        age: v?.phase_time != null ? String(v.phase_time) : null,
+        age: v?.age != null ? String(v.age) : v?.phase_time != null ? String(v.phase_time) : null,
         failedStep: v?.failed_step != null ? String(v.failed_step) : null,
       }))
       .sort((a, b) => a.index.localeCompare(b.index))

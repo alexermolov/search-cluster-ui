@@ -17,6 +17,46 @@ const SAMPLE = `{"index": {"_id": "1"}}
 {"index": {"_id": "2"}}
 {"title": "Second doc"}`;
 
+const BULK_ACTIONS = new Set(["index", "create", "update", "delete"]);
+
+/**
+ * Structural NDJSON validation. `delete` actions have no source line, so an odd
+ * number of non-empty lines is perfectly valid — the previous even-line check
+ * wrongly rejected them.
+ */
+function validateBulkNdjson(ndjson: string): string | null {
+  const lines = ndjson.split("\n").filter((l) => l.trim() !== "");
+  let i = 0;
+  while (i < lines.length) {
+    let action: unknown;
+    try {
+      action = JSON.parse(lines[i]);
+    } catch {
+      return `Line ${i + 1}: invalid JSON`;
+    }
+    if (action == null || typeof action !== "object" || Array.isArray(action)) {
+      return `Line ${i + 1}: expected an action object`;
+    }
+    const kind = Object.keys(action as Record<string, unknown>)[0];
+    if (!kind || !BULK_ACTIONS.has(kind)) {
+      return `Line ${i + 1}: unknown action "${kind ?? ""}"`;
+    }
+    i += 1;
+    if (kind !== "delete") {
+      if (i >= lines.length) {
+        return `Line ${i}: action "${kind}" needs a source line`;
+      }
+      try {
+        JSON.parse(lines[i]);
+      } catch {
+        return `Line ${i + 1}: invalid JSON source`;
+      }
+      i += 1;
+    }
+  }
+  return null;
+}
+
 /**
  * Bulk import: paste NDJSON (action/source line pairs) or pick a .ndjson/.json
  * file, then send it to _bulk and show the per-item report.
@@ -55,14 +95,9 @@ export function BulkDialog({
       setError("Paste NDJSON or pick a file first");
       return;
     }
-    // Cheap sanity check: NDJSON must have an even number of non-empty lines
-    // (action + source pairs).
-    const lines = ndjson.split("\n").filter((l) => l.trim() !== "");
-    if (lines.length % 2 !== 0) {
-      setError(
-        "Expected an even number of non-empty lines (action line + source line pairs). " +
-          "Check the NDJSON format.",
-      );
+    const invalid = validateBulkNdjson(ndjson);
+    if (invalid) {
+      setError(invalid);
       return;
     }
 
@@ -152,6 +187,52 @@ export function BulkDialog({
                 </pre>
               </div>
             )}
+            <details className="doc">
+              <summary>
+                <span className="mono muted">
+                  Per-item results ({result.items.length})
+                </span>
+              </summary>
+              <table className="table result-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Action</th>
+                    <th>Index</th>
+                    <th>_id</th>
+                    <th>Status</th>
+                    <th>Result</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {result.items.map((it, idx) => (
+                    <tr key={idx}>
+                      <td className="muted">{idx + 1}</td>
+                      <td>{it.action}</td>
+                      <td className="mono muted">{it.index ?? "—"}</td>
+                      <td className="mono">{it.id ?? "—"}</td>
+                      <td>
+                        {it.error ? (
+                          <span className="badge badge-red">
+                            {it.status ?? "error"}
+                          </span>
+                        ) : (
+                          <span className="muted">{it.status ?? "—"}</span>
+                        )}
+                      </td>
+                      <td className="mono muted">
+                        {it.error
+                          ? String(
+                              (it.error as { reason?: unknown }).reason ??
+                                "error",
+                            )
+                          : (it.result ?? "—")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
           </div>
         )}
 

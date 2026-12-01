@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
+import type { Stats } from 'node:fs'
 import path from 'node:path'
 import { app, safeStorage } from 'electron'
 import type { SaveConnectionInput } from '../../shared/ipc'
@@ -35,13 +36,37 @@ interface PersistedFile {
 
 export class ConnectionStore {
   private readonly file: string
+  /** Decrypted list, invalidated by writes and by file mtime/size changes. */
+  private listCache: {
+    mtimeMs: number
+    size: number
+    connections: StoredConnection[]
+  } | null = null
 
   constructor() {
     this.file = path.join(app.getPath('userData'), 'connections.json')
   }
 
   list(): StoredConnection[] {
-    return this.read().connections.map((c) => ({
+    let stat: Stats
+    try {
+      stat = fs.statSync(this.file)
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+        this.listCache = null
+        return []
+      }
+      throw e
+    }
+    // Avoid re-reading and re-decrypting every credential on each IPC call.
+    if (
+      this.listCache &&
+      this.listCache.mtimeMs === stat.mtimeMs &&
+      this.listCache.size === stat.size
+    ) {
+      return this.listCache.connections
+    }
+    const connections = this.read().connections.map((c) => ({
       id: c.id,
       name: c.name,
       url: c.url,
@@ -52,6 +77,8 @@ export class ConnectionStore {
       updatedAt: c.updatedAt,
       auth: this.decryptAuth(c.auth),
     }))
+    this.listCache = { mtimeMs: stat.mtimeMs, size: stat.size, connections }
+    return connections
   }
 
   save(input: SaveConnectionInput): StoredConnection {
@@ -99,20 +126,46 @@ export class ConnectionStore {
   }
 
   private read(): PersistedFile {
+    let raw: string
     try {
-      const parsed = JSON.parse(fs.readFileSync(this.file, 'utf8')) as PersistedFile
+      raw = fs.readFileSync(this.file, 'utf8')
+    } catch (e) {
+      // No file yet — a fresh install.
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+        return { version: 1, connections: [] }
+      }
+      throw e
+    }
+    try {
+      const parsed = JSON.parse(raw) as PersistedFile
       if (parsed && Array.isArray(parsed.connections)) {
         return { version: parsed.version ?? 1, connections: parsed.connections }
       }
     } catch {
-      // Missing or corrupted file — start fresh.
+      // Fall through to the corruption path below.
     }
-    return { version: 1, connections: [] }
+    // Preserve the unreadable file and fail loudly instead of silently
+    // replacing every connection on the next save.
+    const backup = `${this.file}.corrupt-${Date.now()}`
+    try {
+      fs.copyFileSync(this.file, backup)
+    } catch {
+      // best-effort backup
+    }
+    throw new Error(
+      `Connections file is unreadable; a copy was saved to ${backup}. ` +
+        'Fix or restore it, then restart.',
+    )
   }
 
   private write(file: PersistedFile): void {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true })
-    fs.writeFileSync(this.file, JSON.stringify(file, null, 2), 'utf8')
+    const dir = path.dirname(this.file)
+    fs.mkdirSync(dir, { recursive: true })
+    // Atomic replace: write to a temp file in the same dir, then rename over.
+    const tmp = `${this.file}.tmp`
+    fs.writeFileSync(tmp, JSON.stringify(file, null, 2), 'utf8')
+    fs.renameSync(tmp, this.file)
+    this.listCache = null
   }
 
   private encryptAuth(auth: AuthConfig): AuthBox {

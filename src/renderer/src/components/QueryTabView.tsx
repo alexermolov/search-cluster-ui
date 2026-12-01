@@ -18,7 +18,7 @@ import {
   saveSnippet,
 } from "../queryHistory";
 import type { QueryHistoryEntry, QuerySnippet } from "../queryHistory";
-import { useApp } from "../store";
+import { isAbortedError, useApp } from "../store";
 import { extractFields, queryCompletionSource } from "../completions";
 import type { FieldInfo } from "../completions";
 import { JsonEditor } from "./JsonEditor";
@@ -36,6 +36,8 @@ const DEFAULT_QUERY = `{
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 const MAX_TABLE_COLUMNS = 10;
 const TAB_TITLE_LIMIT = 24;
+// Elasticsearch's default index.max_result_window: from + size must stay below it.
+const MAX_RESULT_WINDOW = 10000;
 
 interface LastQuery {
   index: string;
@@ -165,9 +167,9 @@ export function QueryTabView({
 
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(20);
-  const [viewMode, setViewMode] = useState<"table" | "json" | "profile">(
-    "table",
-  );
+  const [viewMode, setViewMode] = useState<
+    "table" | "json" | "profile" | "raw"
+  >("table");
   const [highlightOn, setHighlightOn] = useState(false);
   const [profileOn, setProfileOn] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -203,6 +205,8 @@ export function QueryTabView({
 
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const indexDropdownRef = useRef<HTMLDivElement | null>(null);
+  // Id of the in-flight search, so a superseded one cannot overwrite newer results.
+  const searchRequestRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!indexRequest) return;
@@ -303,6 +307,10 @@ export function QueryTabView({
     profile: boolean,
   ): Promise<boolean> {
     if (!activeId) return false;
+    // Cancel a superseded in-flight search so it cannot overwrite newer results.
+    if (searchRequestRef.current) api.cancelRequest(searchRequestRef.current);
+    const requestId = `${tabId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    searchRequestRef.current = requestId;
     setError(null);
     setRunning(true);
     const effective: Record<string, unknown> = {
@@ -318,18 +326,21 @@ export function QueryTabView({
     }
     const started = performance.now();
     try {
-      const res = await api.search(activeId, {
-        index: query.index,
-        body: effective,
-      });
+      const res = await api.search(
+        activeId,
+        { index: query.index, body: effective },
+        requestId,
+      );
+      if (searchRequestRef.current !== requestId) return false;
       setTookMs(Math.round(performance.now() - started));
       setResult(res);
       return true;
     } catch (e) {
+      if (searchRequestRef.current !== requestId || isAbortedError(e)) return false;
       setError(errorMessage(e));
       return false;
     } finally {
-      setRunning(false);
+      if (searchRequestRef.current === requestId) setRunning(false);
     }
   }
 
@@ -486,12 +497,15 @@ export function QueryTabView({
 
   function goTo(targetPage: number): void {
     if (!lastQuery || running) return;
-    setPage(targetPage);
+    const maxPage = Math.max(0, Math.floor(MAX_RESULT_WINDOW / pageSize) - 1);
+    const next = Math.max(0, Math.min(targetPage, maxPage));
+    setPage(next);
     setExpandedId(null);
-    void execute(lastQuery, targetPage, pageSize, highlightOn, profileOn);
+    void execute(lastQuery, next, pageSize, highlightOn, profileOn);
   }
 
   function changePageSize(size: number): void {
+    if (running) return;
     setPageSize(size);
     setPage(0);
     setExpandedId(null);
@@ -499,6 +513,7 @@ export function QueryTabView({
   }
 
   function toggleHighlight(): void {
+    if (running) return;
     const next = !highlightOn;
     setHighlightOn(next);
     if (lastQuery) {
@@ -509,6 +524,7 @@ export function QueryTabView({
   }
 
   function toggleProfile(): void {
+    if (running) return;
     const next = !profileOn;
     setProfileOn(next);
     if (lastQuery) {
@@ -518,14 +534,17 @@ export function QueryTabView({
     }
   }
 
+  // from + size cannot exceed index.max_result_window (default 10000).
+  const maxPageByWindow = Math.max(0, Math.floor(MAX_RESULT_WINDOW / pageSize) - 1);
   const totalPages =
     result?.total != null
-      ? Math.max(1, Math.ceil(result.total / pageSize))
+      ? Math.max(1, Math.min(Math.ceil(result.total / pageSize), maxPageByWindow + 1))
       : null;
   const canPrev = page > 0 && !running;
   const canNext =
     !running &&
     result != null &&
+    page < maxPageByWindow &&
     (totalPages != null
       ? page + 1 < totalPages
       : result.hits.length >= pageSize);
@@ -876,6 +895,13 @@ export function QueryTabView({
               >
                 Profile
               </button>
+              <button
+                className={`tab${viewMode === "raw" ? " active" : ""}`}
+                onClick={() => setViewMode("raw")}
+                title="Full cluster response, including aggregations"
+              >
+                Raw
+              </button>
             </div>
             <span className="muted">
               {result.total ?? result.hits.length} hits · {tookMs}ms
@@ -966,6 +992,10 @@ export function QueryTabView({
             )
           ) : viewMode === "profile" ? (
             <ProfilePanel profile={result.raw.profile} />
+          ) : viewMode === "raw" ? (
+            <pre className="json">
+              <JsonView value={result.raw} />
+            </pre>
           ) : result.hits.length > 0 ? (
             result.hits.map((h) => (
               <details key={`${h._index}/${h._id}`} className="doc">

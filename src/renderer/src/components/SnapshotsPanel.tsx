@@ -19,20 +19,19 @@ function statusBadgeClass(status: string): string {
   return "badge badge-unknown";
 }
 
-function IndicesCell({ indices }: { indices: string }) {
-  const list = indices
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (list.length === 0) return <span className="muted">—</span>;
-  const shown = list.slice(0, 3).join(", ");
-  const rest = list.length - 3;
-  return (
-    <span className="indices-cell" title={list.join(", ")}>
-      {shown}
-      {rest > 0 && <span className="muted"> +{rest} more</span>}
-    </span>
-  );
+// `_cat/snapshots` reports the number of indices, not their names.
+function IndicesCountCell({ count }: { count: string }) {
+  if (!count) return <span className="muted">—</span>;
+  return <span title={`${count} indices in this snapshot`}>{count}</span>;
+}
+
+/** Prefer the epoch-based start (with date) over the bare HH:MM:SS column. */
+function formatStarted(s: SnapshotInfo): string {
+  if (s.startMillis != null) {
+    const d = new Date(s.startMillis);
+    if (!Number.isNaN(d.getTime())) return d.toLocaleString();
+  }
+  return s.startTime || "—";
 }
 
 export function SnapshotsPanel() {
@@ -195,9 +194,9 @@ export function SnapshotsPanel() {
                   <span className={statusBadgeClass(s.status)}>{s.status}</span>
                 </td>
                 <td>
-                  <IndicesCell indices={s.indices} />
+                  <IndicesCountCell count={s.indices} />
                 </td>
-                <td className="muted">{s.startTime}</td>
+                <td className="muted">{formatStarted(s)}</td>
                 <td className="muted">{s.endTime}</td>
                 <td>{s.duration}</td>
                 <td>

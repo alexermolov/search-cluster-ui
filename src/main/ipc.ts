@@ -67,6 +67,24 @@ import {
   testRedisConnection,
 } from './redis'
 
+/** Hard cap on exported documents; exceeding it triggers a visible warning. */
+const EXPORT_LIMIT = 100_000
+
+/**
+ * Only the fields that actually affect the built client. Ignoring name and
+ * updatedAt means renaming or re-saving a connection no longer tears down the
+ * client (and kills in-flight sockets) for no reason.
+ */
+function clientSignature(c: StoredConnection): string {
+  return JSON.stringify({
+    url: c.url,
+    flavor: c.flavor,
+    auth: c.auth,
+    tlsVerify: c.tlsVerify,
+    timeoutMs: c.timeoutMs,
+  })
+}
+
 /**
  * Cache of live clients keyed by connection id. Rebuilds a client whenever
  * its config (including credentials) changes.
@@ -78,7 +96,7 @@ class ClientCache {
     const cfg = connections.find((c) => c.id === id)
     if (!cfg) throw new Error(`Connection "${id}" not found`)
 
-    const hash = JSON.stringify(cfg)
+    const hash = clientSignature(cfg)
     const existing = this.entries.get(id)
     if (existing && existing.hash === hash) return existing.client
 
@@ -532,7 +550,7 @@ export function registerIpcHandlers(
     ) => {
       const signal = aborts.signalFor(requestId)
       try {
-        const hits = await clientFor(id).searchAll(input.index, input.body ?? null, signal)
+        const hits = await clientFor(id).searchAll(input.index, input.body ?? null, signal, EXPORT_LIMIT)
         const content =
           format === 'csv' ? hitsToCsv(hits, options) : hitsToJson(hits)
         const defaultName = `export-${input.index.replace(/[\\/:*?"<>|]/g, '_')}-${Date.now()}.${format}`
@@ -546,6 +564,16 @@ export function registerIpcHandlers(
         })
         if (canceled || !filePath) return null
         await fs.writeFile(filePath, content, 'utf8')
+        // Never truncate silently: tell the user when the cap was hit.
+        if (hits.length >= EXPORT_LIMIT) {
+          await dialog.showMessageBox({
+            type: 'warning',
+            message: 'Export may be truncated',
+            detail:
+              `Stopped after ${EXPORT_LIMIT.toLocaleString()} documents. ` +
+              'Narrow the query to export the remaining matches.',
+          })
+        }
         return filePath
       } finally {
         aborts.release(requestId)

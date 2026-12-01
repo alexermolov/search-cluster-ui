@@ -72,20 +72,32 @@ export function IndexDetailView({ indexName, onBack }: Props) {
 
   const indexStatus = indices.find((i) => i.name === indexName)?.status ?? null;
 
+  // Index metadata is independent of paging; reload it only when the index or
+  // the reload tick changes so paging never blanks aliases/mappings/settings.
   useEffect(() => {
     if (!activeId) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
     setDetail(null);
-    setDocs(null);
 
-    // Two independent requests: a closed index fails _search but details are still useful.
     api
       .fetchIndexDetail(activeId, indexName)
       .then((d) => !cancelled && setDetail(d))
       .catch((e) => !cancelled && setError(errorMessage(e)))
       .finally(() => !cancelled && setLoading(false));
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeId, indexName, reloadTick]);
+
+  // Sample documents: a closed index fails _search but the detail fetch above
+  // still works, so this is best-effort and paging only reloads the docs.
+  useEffect(() => {
+    if (!activeId) return;
+    let cancelled = false;
+    setDocs(null);
 
     api
       .search(activeId, {

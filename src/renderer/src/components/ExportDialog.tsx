@@ -132,7 +132,7 @@ export function ExportDialog({
 
         <div className="modal-footer">
           <span className="muted">
-            Exports every matching document, not just this page
+            Exports all matching documents (up to 100,000), not just this page
           </span>
           <span className="spacer" />
           <button className="btn" onClick={onClose} disabled={exporting}>
