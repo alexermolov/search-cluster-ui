@@ -33,6 +33,8 @@ import type {
   KafkaTopicCreateInput,
 } from '../shared/ipc'
 import { applyTemplate, applyTemplateToValue } from './batchTemplate'
+import { compileCel, kafkaMessageCelContext, KAFKA_CEL_FIELDS } from '../shared/cel'
+import type { CelPredicate } from '../shared/cel'
 import { serializeAvro } from './avro'
 import { serializeProtobuf } from './protobuf'
 import type {
@@ -1049,17 +1051,27 @@ export async function fetchKafkaMessages(
 export async function searchKafkaMessages(
     cache: KafkaClientCache,
     config: KafkaConnection,
-    { topic, query, limit }: KafkaSearchInput,
+    { topic, query, limit, mode = 'text' }: KafkaSearchInput,
     signal: AbortSignal | undefined,
     onProgress: (progress: KafkaSearchProgress) => void,
   ): Promise<KafkaSearchResult> {
     const normalizedTopic = topic.trim()
-    const normalizedQuery = query.trim().toLowerCase()
+    const rawQuery = query.trim()
     if (!normalizedTopic) throw new Error('A Kafka topic is required')
-    if (!normalizedQuery) throw new Error('A search query is required')
+    if (!rawQuery) throw new Error('A search query is required')
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
       throw new Error('Search result limit must be between 1 and 100')
     if (signal?.aborted) throw new Error('Request cancelled')
+    let celPredicate: CelPredicate | null = null
+    if (mode === 'cel') {
+      try {
+        celPredicate = compileCel(rawQuery, { allowedIdentifiers: KAFKA_CEL_FIELDS })
+      } catch (reason) {
+        const message = reason instanceof Error ? reason.message : String(reason)
+        throw new Error(`Invalid CEL expression: ${message}`)
+      }
+    }
+    const normalizedQuery = rawQuery.toLowerCase()
 
     const client = cache.get(config)
     const admin = await client.admin()
@@ -1170,7 +1182,24 @@ export async function searchKafkaMessages(
             const offset = BigInt(message.offset)
             if (offset >= start && offset < end) {
               scanned += 1
-              if (kafkaMessageMatches(normalizedTopic, batch.partition, message, normalizedQuery)) {
+              let candidate: KafkaMessage | null = null
+              let matched: boolean
+              if (celPredicate) {
+                candidate = toKafkaMessage({
+                  topic: normalizedTopic,
+                  partition: batch.partition,
+                  message,
+                })
+                matched = celPredicate(kafkaMessageCelContext(candidate))
+              } else {
+                matched = kafkaMessageMatches(
+                  normalizedTopic,
+                  batch.partition,
+                  message,
+                  normalizedQuery,
+                )
+              }
+              if (matched) {
                 const candidatePosition = {
                   timestamp: message.timestamp || null,
                   offset: message.offset,
@@ -1187,7 +1216,12 @@ export async function searchKafkaMessages(
                   messages.splice(
                     low,
                     0,
-                    toKafkaMessage({ topic: normalizedTopic, partition: batch.partition, message }),
+                    candidate ??
+                      toKafkaMessage({
+                        topic: normalizedTopic,
+                        partition: batch.partition,
+                        message,
+                      }),
                   )
                   if (messages.length > limit) messages.pop()
                 }

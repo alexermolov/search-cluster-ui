@@ -190,8 +190,13 @@ export type KafkaMessagesInput =
   | (KafkaMessagesBaseInput & { mode: 'beginning' | 'end' })
   | (KafkaMessagesBaseInput & { mode: 'offset'; partition: number; offset: string })
 
+/** Message filter language for a Kafka history search. */
+export type KafkaSearchMode = 'text' | 'cel'
+
 export interface KafkaSearchInput extends KafkaMessagesBaseInput {
+  /** Plain text needle, or a CEL expression when `mode` is "cel". */
   query: string
+  mode?: KafkaSearchMode
 }
 
 export interface KafkaSearchProgressEvent extends KafkaSearchProgress {

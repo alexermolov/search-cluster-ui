@@ -16,8 +16,15 @@ import type {
 import type {
   KafkaBatchProduceInput,
   KafkaMessageProduceInput,
+  KafkaSearchMode,
   KafkaTopicCreateInput,
 } from "../../../shared/ipc";
+import {
+  compileCel,
+  kafkaMessageCelContext,
+  KAFKA_CEL_FIELDS,
+  type CelPredicate,
+} from "../../../shared/cel";
 import { api, errorMessage } from "../api";
 import {
   type KafkaHeader,
@@ -40,6 +47,7 @@ import {
   type KafkaBatchProduceDraft,
 } from "./KafkaBatchSendDialog";
 import { ToolsDialog } from "./ToolsDialog";
+import { KafkaCelHelpDialog } from "./KafkaCelHelpDialog";
 
 const EMPTY_TLS: KafkaTlsConfig = {
   enabled: false,
@@ -1305,6 +1313,16 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   const [loadingProfileStructs, setLoadingProfileStructs] = useState(false);
   const [totalMessages, setTotalMessages] = useState(0);
   const [search, setSearch] = useState("");
+  const [searchMode, setSearchMode] = useState<KafkaSearchMode>(() => {
+    try {
+      return localStorage.getItem("kafka-search-mode") === "cel"
+        ? "cel"
+        : "text";
+    } catch {
+      return "text";
+    }
+  });
+  const [celHelpOpen, setCelHelpOpen] = useState(false);
   const [searchResults, setSearchResults] = useState<KafkaMessage[] | null>(
     null,
   );
@@ -1374,14 +1392,40 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
       messages.map((message) => JSON.stringify(message).toLocaleLowerCase()),
     [messages],
   );
+  const celFilter = useMemo<{
+    predicate: CelPredicate | null;
+    error: string | null;
+  }>(() => {
+    if (searchMode !== "cel") return { predicate: null, error: null };
+    const expression = search.trim();
+    if (!expression) return { predicate: null, error: null };
+    try {
+      return {
+        predicate: compileCel(expression, {
+          allowedIdentifiers: KAFKA_CEL_FIELDS,
+        }),
+        error: null,
+      };
+    } catch (reason) {
+      return { predicate: null, error: errorMessage(reason) };
+    }
+  }, [search, searchMode]);
   const visibleMessages = useMemo(() => {
     if (searchResults !== null) return searchResults;
-    const needle = search.trim().toLocaleLowerCase();
+    const needle = search.trim();
     if (!needle) return messages;
+    if (searchMode === "cel") {
+      const predicate = celFilter.predicate;
+      if (!predicate) return messages;
+      return messages.filter((message) =>
+        predicate(kafkaMessageCelContext(message)),
+      );
+    }
+    const lowered = needle.toLocaleLowerCase();
     return messages.filter((_, index) =>
-      searchableMessages[index].includes(needle),
+      searchableMessages[index].includes(lowered),
     );
-  }, [messages, search, searchableMessages, searchResults]);
+  }, [messages, search, searchMode, celFilter, searchableMessages, searchResults]);
   const visibleTopics = useMemo(() => {
     const needle = topicFilter.trim().toLocaleLowerCase();
     return needle
@@ -1658,7 +1702,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
     try {
       const result = await api.searchKafkaMessages(
         active.id,
-        { topic: selectedTopic, query: search, limit },
+        { topic: selectedTopic, query: search, limit, mode: searchMode },
         requestId,
         (progress) => {
           if (activeSearchId.current !== requestId) return;
@@ -2454,9 +2498,34 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
                   <div className="kafka-tool-group">
                     <div className="kafka-tool-label">Search</div>
                     <div className="kafka-tool-controls">
+                      <select
+                        className="input kafka-search-mode"
+                        aria-label="Search query language"
+                        value={searchMode}
+                        onChange={(event) => {
+                          const mode = event.target.value as KafkaSearchMode;
+                          cancelSearch();
+                          setSearchMode(mode);
+                          setSearchResults(null);
+                          setSearchScanned(0);
+                          try {
+                            localStorage.setItem("kafka-search-mode", mode);
+                          } catch {
+                            /* ignore */
+                          }
+                        }}
+                        disabled={!selectedTopic}
+                      >
+                        <option value="text">Text</option>
+                        <option value="cel">CEL</option>
+                      </select>
                       <input
                         className="input kafka-search-input"
-                        placeholder="Filter loaded messages or search topic history…"
+                        placeholder={
+                          searchMode === "cel"
+                            ? "e.g. partition == 0 && value.contains('error')"
+                            : "Filter loaded messages or search topic history…"
+                        }
                         value={search}
                         onChange={(event) => {
                           cancelSearch();
@@ -2473,15 +2542,30 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
                           !selectedTopic ||
                           !search.trim() ||
                           searching ||
-                          loadingMessages
+                          loadingMessages ||
+                          (searchMode === "cel" && celFilter.error !== null)
                         }
                       >
                         Search history
                       </button>
+                      {searchMode === "cel" && (
+                        <button
+                          className="btn"
+                          onClick={() => setCelHelpOpen(true)}
+                          title="CEL filter syntax"
+                        >
+                          CEL help
+                        </button>
+                      )}
                       {searching && (
                         <button className="btn" onClick={cancelSearch}>
                           Cancel
                         </button>
+                      )}
+                      {searchMode === "cel" && celFilter.error && (
+                        <span className="kafka-search-error">
+                          {celFilter.error}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -2776,6 +2860,9 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
         onClose={() => setPaletteOpen(false)}
       />
       <ToolsDialog open={toolsOpen} onClose={() => setToolsOpen(false)} />
+      {celHelpOpen && (
+        <KafkaCelHelpDialog onClose={() => setCelHelpOpen(false)} />
+      )}
     </div>
   );
 }

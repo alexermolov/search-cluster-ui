@@ -782,6 +782,16 @@ body {
     min-width: 180px;
 }
 
+.kafka-search-mode {
+    min-width: 80px;
+}
+
+.kafka-search-error {
+    font-size: 11px;
+    color: var(--danger, #e5484d);
+    white-space: nowrap;
+}
+
 .kafka-mode {
     min-width: 145px;
 }
