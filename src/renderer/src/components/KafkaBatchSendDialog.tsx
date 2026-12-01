@@ -214,6 +214,7 @@ export function KafkaBatchSendDialog({
               onChange={(e) => onDraftChange({ key: e.target.value })}
               placeholder="Use ${i}, ${uuid}, ${randString(8)}, ${nowIso}, etc."
             />
+            <span className="muted">{"${i}, ${uuid}, ${randString(8)}, ${nowIso} and other variables are supported"}</span>
           </label>
           <label className="field">
             <span>Format</span>
@@ -472,6 +473,7 @@ export function KafkaBatchSendDialog({
             headers={draft.headers}
             onChange={(headers) => onDraftChange({ headers })}
           />
+          <span className="muted">{"${i}, ${uuid}, ${randString(8)}, ${nowIso} and other variables are supported"}</span>
         </div>
 
         {error && <div className="banner banner-error">{error}</div>}

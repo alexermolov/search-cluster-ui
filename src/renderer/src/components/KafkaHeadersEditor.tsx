@@ -52,7 +52,7 @@ export function KafkaHeadersEditor({ headers, onChange }: Props) {
             <div key={index} className="kafka-headers-row">
               <input
                 className="input mono"
-                placeholder="Header key"
+                placeholder="Use ${i}, ${uuid}, ${randString(8)}, etc."
                 value={header.key}
                 onChange={(e) =>
                   updateHeader(index, { key: e.target.value })
@@ -60,7 +60,7 @@ export function KafkaHeadersEditor({ headers, onChange }: Props) {
               />
               <input
                 className="input mono"
-                placeholder="Header value"
+                placeholder="Use ${i}, ${uuid}, ${randString(8)}, etc."
                 value={header.value}
                 onChange={(e) =>
                   updateHeader(index, { value: e.target.value })

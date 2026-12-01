@@ -1,6 +1,6 @@
 # Batch send — variables & examples
 
-Write templates inside your message. Each placeholder `${...}` is evaluated independently for **every** message before it is encoded and sent.
+Write templates inside your message, key, and headers. Each placeholder `${...}` is evaluated independently for **every** message before it is encoded and sent.
 
 ## Available variables
 
@@ -64,3 +64,17 @@ user-${randHex(4)}-${i}@example.com
 ## Thrift mode
 
 Thrift mode accepts a JSON payload first and then serializes it to Thrift binary. You can use variables exactly as in JSON mode inside the JSON payload.
+
+## Header templates
+
+Header keys and values also support `${...}` variables. Each message gets its own evaluated set of headers.
+
+```
+Key:   correlation-id-${i}
+Value: trace-${uuid}
+```
+
+```
+Key:   X-Index
+Value: ${i}
+```

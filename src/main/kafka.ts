@@ -626,8 +626,9 @@ export async function produceKafkaBatch(
   if (input.threads <= 0) throw new Error('Threads must be greater than 0')
   if (input.batchSize <= 0) throw new Error('Batch size must be greater than 0')
 
-  // Pre-serialize once when no template variables are present; otherwise bake per-message.
-  const hasVariable = /\$\{[^}]+\}/.test(input.value) || /\$\{[^}]+\}/.test(input.key ?? '')
+  // Pre-serialize the value once when it has no template variables; key/header
+  // templates are applied per message independently, so they don't affect this.
+  const valueHasVariable = /\$\{[^}]+\}/.test(input.value)
 
   const thriftAst =
     input.format === 'thrift' && input.thrift
@@ -635,7 +636,7 @@ export async function produceKafkaBatch(
       : null
 
   let cachedValue: string | Buffer | undefined
-  if (!hasVariable) {
+  if (!valueHasVariable) {
     cachedValue = await buildMessageValue(input.value, input.format, input.thrift, input.avro, input.protobuf)
   }
 
@@ -663,6 +664,18 @@ export async function produceKafkaBatch(
       const templated = applyTemplateToValue(parsed, idx)
       return serializeProtobuf(input.protobuf.proto, input.protobuf.messageName, templated)
     }
+    if (input.format === 'base64') {
+      const templated = applyTemplate(rawValue, idx).replace(/\s+/g, '')
+      if (!templated) throw new Error('Message value is required')
+      return Buffer.from(templated, 'base64')
+    }
+    if (input.format === 'hex') {
+      const hex = applyTemplate(rawValue, idx).trim().replace(/\s+/g, '')
+      if (!hex) throw new Error('Message value is required')
+      if (hex.length % 2 !== 0) throw new Error('Hex value must have an even number of digits')
+      if (!/^[0-9a-fA-F]+$/.test(hex)) throw new Error('Message value must be valid hex')
+      return Buffer.from(hex, 'hex')
+    }
     return applyTemplate(rawValue, idx)
   }
 
@@ -685,7 +698,10 @@ export async function produceKafkaBatch(
         const idx = i + 1
         const value = encode(input.value, idx)
         const finalKey = key ? applyTemplate(key, idx) : undefined
-        messages.push({ ...(finalKey !== undefined ? { key: finalKey } : {}), value, ...(headers ? { headers } : {}) })
+        const finalHeaders = headers ? Object.fromEntries(
+          Object.entries(headers).map(([k, v]) => [applyTemplate(k, idx), applyTemplate(v, idx)]),
+        ) : undefined
+        messages.push({ ...(finalKey !== undefined ? { key: finalKey } : {}), value, ...(finalHeaders !== undefined ? { headers: finalHeaders } : {}) })
       }
       try {
         await client.send({ topic: topic.trim(), messages })
