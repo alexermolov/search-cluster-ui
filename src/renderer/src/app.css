@@ -3123,7 +3123,30 @@ button.dropdown-item {
 /* ---------- Document & bulk dialogs ---------- */
 
 .doc-modal {
-    width: 640px;
+    width: min(760px, 94vw);
+    min-width: 480px;
+    min-height: 320px;
+    resize: both;
+    overflow: auto;
+}
+
+.doc-editor {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.doc-editor .cm-editor-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.doc-editor .cm-editor-wrap .cm-editor {
+    flex: 1;
+    min-height: 0;
 }
 
 .bulk-modal {

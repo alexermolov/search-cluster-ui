@@ -118,13 +118,15 @@ export function DocumentDialog({
         {loading ? (
           <div className="loading">Loading…</div>
         ) : (
-          <JsonEditor
-            value={text}
-            onChange={setText}
-            onRun={() => void save()}
-            placeholder='{"field": "value"}'
-            minHeight="240px"
-          />
+          <div className="doc-editor">
+            <JsonEditor
+              value={text}
+              onChange={setText}
+              onRun={() => void save()}
+              placeholder='{"field": "value"}'
+              minHeight="240px"
+            />
+          </div>
         )}
 
         {error && <div className="banner banner-error">{error}</div>}
