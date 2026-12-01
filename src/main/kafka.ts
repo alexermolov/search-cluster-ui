@@ -53,6 +53,11 @@ import type { ThriftAST } from './thrift'
 
 export type KafkaConnection = KafkaConnectionInput | StoredKafkaConnection
 const KAFKA_OFFSET_CONCURRENCY = 8
+// Kafka's default fetch.max.wait.ms is 5s. With it, an empty tail fetch sits on
+// the broker for up to 5s, and `consumer.stop()` waits for that in-flight fetch
+// even when we already collected enough messages. A short wait keeps tail reads
+// responsive without changing what is fetched.
+const KAFKA_FETCH_MAX_WAIT_MS = 100
 const KAFKA_SEARCH_PROGRESS_INTERVAL_MS = 500
 const KAFKA_SEARCH_IDLE_TIMEOUT_MS = 30_000
 const KAFKA_SEARCH_BATCH_YIELD_SIZE = 1_000
@@ -877,26 +882,37 @@ export async function fetchKafkaMessages(
         return [item.partition, start > low ? start : low]
       }),
     )
-    const messages: KafkaMessage[] = []
+    type Candidate = {
+      partition: number
+      offset: string
+      timestamp: string | null
+      message: EachMessagePayload['message']
+    }
+    const candidates: Candidate[] = []
     const finished = new Set<number>()
-    // Keep the messages sorted and bounded to `limit` while scanning every
-    // partition window, so memory stays constant regardless of partition count.
+    // Keep the raw messages for the current top `limit` only. Encoding (pretty
+    // JSON, base64, hex) is deferred until the end, so the up to `limit`
+    // messages read from every partition are not all decoded just to be
+    // discarded.
     const newestFirst = input.mode === 'end'
-    const keepTop = (message: KafkaMessage) => {
+    const keepTop = (candidate: Candidate) => {
       const compare = newestFirst
         ? compareKafkaMessages
-        : (a: KafkaMessage, b: KafkaMessage) => compareKafkaMessages(b, a)
+        : (a: Candidate, b: Candidate) => compareKafkaMessages(b, a)
       let low = 0
-      let high = messages.length
+      let high = candidates.length
       while (low < high) {
         const middle = Math.floor((low + high) / 2)
-        if (compare(messages[middle], message) <= 0) low = middle + 1
+        if (compare(candidates[middle], candidate) <= 0) low = middle + 1
         else high = middle
       }
-      messages.splice(low, 0, message)
-      if (messages.length > limit) messages.pop()
+      candidates.splice(low, 0, candidate)
+      if (candidates.length > limit) candidates.pop()
     }
-    consumer = client.kafka.consumer({ groupId })
+    consumer = client.kafka.consumer({
+      groupId,
+      maxWaitTimeInMs: KAFKA_FETCH_MAX_WAIT_MS,
+    })
     await consumer.connect()
     await consumer.subscribe({ topic, fromBeginning: true })
     let completed = false
@@ -948,13 +964,21 @@ export async function fetchKafkaMessages(
     consumer.on(consumer.events.GROUP_JOIN, ({ payload }) => {
       const assigned = payload.memberAssignment[topic] ?? []
       resetIdleTimer()
+      const exhausted: number[] = []
       for (const partition of assigned) {
         const start = starts.get(partition)
-        if (start !== undefined) {
-          if (start >= (endOffsets.get(partition) ?? 0n)) finished.add(partition)
-          else consumer?.seek({ topic, partition, offset: start.toString() })
-        } else finished.add(partition)
+        const end = endOffsets.get(partition)
+        if (start === undefined || end === undefined || start >= end) {
+          finished.add(partition)
+          exhausted.push(partition)
+        } else {
+          consumer?.seek({ topic, partition, offset: start.toString() })
+        }
       }
+      // Pause partitions with nothing to read in their window. Otherwise KafkaJS
+      // fetches them from the earliest offset (very slow on large topics, and in
+      // `offset` mode it would also leak unrelated partitions into the result).
+      if (exhausted.length) consumer?.pause([{ topic, partitions: exhausted }])
       if (assigned.length === 0) {
         finish(new Error(`Kafka assigned no partitions for topic "${topic}"`))
       } else if (finished.size === offsets.length) {
@@ -967,14 +991,25 @@ export async function fetchKafkaMessages(
         autoCommit: false,
         partitionsConsumedConcurrently: Math.min(offsets.length, KAFKA_OFFSET_CONCURRENCY),
         eachMessage: async (payload) => {
-          keepTop(toKafkaMessage(payload))
-          resetIdleTimer()
+          const start = starts.get(payload.partition)
           const end = endOffsets.get(payload.partition)
-          if (end !== undefined && BigInt(payload.message.offset) + 1n >= end)
+          const offset = BigInt(payload.message.offset)
+          if (start !== undefined && end !== undefined && offset >= start && offset < end) {
+            keepTop({
+              partition: payload.partition,
+              offset: payload.message.offset,
+              timestamp: payload.message.timestamp || null,
+              message: payload.message,
+            })
+            resetIdleTimer()
+          }
+          if (end !== undefined && offset + 1n >= end && !finished.has(payload.partition)) {
             finished.add(payload.partition)
+            consumer?.pause([{ topic, partitions: [payload.partition] }])
+          }
           if (
             finished.size === offsets.length ||
-            (input.mode === 'offset' && messages.length >= limit)
+            (input.mode === 'offset' && candidates.length >= limit)
           )
             finish()
         },
@@ -994,7 +1029,9 @@ export async function fetchKafkaMessages(
     }
 
     return {
-      messages,
+      messages: candidates.map((candidate) =>
+        toKafkaMessage({ topic, partition: candidate.partition, message: candidate.message }),
+      ),
       total: Number(total),
     }
   } finally {
@@ -1050,7 +1087,10 @@ export async function searchKafkaMessages(
         resolveDone = resolve
         rejectDone = reject
       })
-      consumer = client.kafka.consumer({ groupId })
+      consumer = client.kafka.consumer({
+        groupId,
+        maxWaitTimeInMs: KAFKA_FETCH_MAX_WAIT_MS,
+      })
 
       const flushProgress = () => {
         if (scanned === lastReportedScanned) return
@@ -1094,15 +1134,19 @@ export async function searchKafkaMessages(
 
       consumer.on(consumer.events.GROUP_JOIN, ({ payload }) => {
         const assigned = payload.memberAssignment[normalizedTopic] ?? []
+        const exhausted: number[] = []
         for (const partition of assigned) {
           const start = starts.get(partition)
           const end = ends.get(partition)
           if (start === undefined || end === undefined || start >= end) {
             finished.add(partition)
+            exhausted.push(partition)
           } else {
             consumer?.seek({ topic: normalizedTopic, partition, offset: start.toString() })
           }
         }
+        if (exhausted.length)
+          consumer?.pause([{ topic: normalizedTopic, partitions: exhausted }])
         if (assigned.length === 0) {
           finish(new Error(`Kafka assigned no partitions for topic "${normalizedTopic}"`))
         } else if (finished.size === offsets.length) {
@@ -1148,7 +1192,10 @@ export async function searchKafkaMessages(
                   if (messages.length > limit) messages.pop()
                 }
               }
-              if (offset + 1n >= end) finished.add(batch.partition)
+              if (offset + 1n >= end && !finished.has(batch.partition)) {
+                finished.add(batch.partition)
+                consumer?.pause([{ topic: normalizedTopic, partitions: [batch.partition] }])
+              }
             }
             resolveOffset(message.offset)
             sinceYield += 1
