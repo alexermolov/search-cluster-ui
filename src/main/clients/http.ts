@@ -76,11 +76,12 @@ export class ClusterHttp {
     body?: unknown,
     signal?: AbortSignal,
     contentType?: string,
+    opts?: { timeoutMs?: number },
   ): Promise<T> {
     const idempotent = method.toUpperCase() === 'GET'
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.doRequest<T>(method, path, body, signal, contentType)
+        return await this.doRequest<T>(method, path, body, signal, contentType, opts)
       } catch (e) {
         if (signal?.aborted) throw new AbortedError()
         const retryable = idempotent && e instanceof ApiError && RETRYABLE_STATUSES.has(e.status)
@@ -98,6 +99,7 @@ export class ClusterHttp {
     body: unknown,
     signal: AbortSignal | undefined,
     contentType: string | undefined,
+    opts: { timeoutMs?: number } | undefined,
   ): Promise<T> {
     const base = this.cfg.url.replace(/\/+$/, '')
     const url = new URL(base + path)
@@ -111,7 +113,11 @@ export class ClusterHttp {
 
     this.applyAuth(method, url, headers, payload)
 
-    const timeoutMs = this.cfg.timeoutMs > 0 ? this.cfg.timeoutMs : 10_000
+    // `timeoutMs: 0` opts out of the inactivity timeout entirely, which long
+    // blocking requests (reindex, delete-by-query) need: the cluster sends no
+    // bytes until it finishes, so the default short timeout would abort them.
+    const timeoutMs =
+      opts?.timeoutMs ?? (this.cfg.timeoutMs > 0 ? this.cfg.timeoutMs : 10_000)
 
     return new Promise<T>((resolve, reject) => {
       if (signal?.aborted) {
@@ -164,7 +170,11 @@ export class ClusterHttp {
       cleanup = () => signal?.removeEventListener('abort', onAbort)
       signal?.addEventListener('abort', onAbort, { once: true })
 
-      req.setTimeout(timeoutMs, () => req.destroy(new Error(`Request timed out after ${timeoutMs}ms`)))
+      if (timeoutMs > 0) {
+        req.setTimeout(timeoutMs, () =>
+          req.destroy(new Error(`Request timed out after ${timeoutMs}ms`)),
+        )
+      }
       req.on('error', (err) => {
         cleanup()
         reject(signal?.aborted ? new AbortedError() : err)

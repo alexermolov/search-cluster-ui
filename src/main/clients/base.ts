@@ -179,6 +179,15 @@ function numOrNull(v: unknown): number | null {
 function parseRoles(row: any): string[] {
   const roles = row?.roles
   if (Array.isArray(roles)) return roles.map(String)
+  if (typeof roles === 'string' && roles.trim() !== '' && roles.trim() !== '-') {
+    const value = roles.trim()
+    // Comma-separated full names ("data,ingest") or concatenated abbreviations
+    // ("dim", "m") depending on the cluster version.
+    if (value.includes(',')) return value.split(',').map((r) => r.trim()).filter(Boolean)
+    const mapped = value.split('').map((ch) => ROLE_ABBR[ch])
+    if (mapped.every((r) => r !== undefined)) return mapped as string[]
+    return [value]
+  }
   const legacy = typeof row?.role === 'string' ? row.role : ''
   return legacy.split('').map((ch: string) => ROLE_ABBR[ch] ?? ch).filter(Boolean)
 }
@@ -188,6 +197,17 @@ function extractTotal(total: any): number | null {
   if (typeof total === 'number') return total
   if (typeof total === 'object' && typeof total.value === 'number') return total.value
   return null
+}
+
+/** Drop paging keys that conflict with PIT/search_after and scroll pagination. */
+function stripPagingFromBody(
+  body: Record<string, unknown> | null,
+): Record<string, unknown> | null {
+  if (body == null) return null
+  const rest = { ...body }
+  delete rest.from
+  delete rest.search_after
+  return rest
 }
 
 export abstract class BaseClusterClient implements ClusterClient {
@@ -253,10 +273,18 @@ export abstract class BaseClusterClient implements ClusterClient {
     body: Record<string, unknown> | null,
     signal?: AbortSignal,
   ): Promise<SearchResults> {
+    // Ask for an exact hit count unless the caller opted out; otherwise ES caps
+    // `hits.total` at 10 000 and the counter/pagination become wrong.
+    const requestBody: Record<string, unknown> =
+      body == null
+        ? { size: 10, track_total_hits: true }
+        : body.track_total_hits === undefined
+          ? { track_total_hits: true, ...body }
+          : body
     const res = await this.http.request<any>(
       'POST',
       `/${encodeURIComponent(index)}/_search`,
-      body ?? { size: 10 },
+      requestBody,
       signal,
     )
     return {
@@ -303,6 +331,10 @@ export abstract class BaseClusterClient implements ClusterClient {
       'POST',
       `/${encodeURIComponent(indexName)}/_delete_by_query?refresh=true`,
       { query: { match_all: {} } },
+      undefined,
+      undefined,
+      // Blocking by design; the default short socket timeout would abort it.
+      { timeoutMs: 0 },
     )
     if (res?.failures && Array.isArray(res.failures) && res.failures.length > 0) {
       throw new Error(`Delete by query failed with ${res.failures.length} failures`)
@@ -342,10 +374,11 @@ export abstract class BaseClusterClient implements ClusterClient {
     source: Record<string, unknown>,
     routing?: string,
   ): Promise<Record<string, unknown>> {
-    const routingParam = routing ? `?routing=${encodeURIComponent(routing)}` : ''
+    const params = new URLSearchParams({ refresh: 'true' })
+    if (routing) params.set('routing', routing)
     return this.http.request<any>(
       'PUT',
-      `/${encodeURIComponent(indexName)}/_doc/${encodeURIComponent(docId)}${routingParam}`,
+      `/${encodeURIComponent(indexName)}/_doc/${encodeURIComponent(docId)}?${params.toString()}`,
       source,
     )
   }
@@ -355,8 +388,13 @@ export abstract class BaseClusterClient implements ClusterClient {
     source: Record<string, unknown>,
     routing?: string,
   ): Promise<Record<string, unknown>> {
-    const routingParam = routing ? `?routing=${encodeURIComponent(routing)}` : ''
-    return this.http.request<any>('POST', `/${encodeURIComponent(indexName)}/_doc${routingParam}`, source)
+    const params = new URLSearchParams({ refresh: 'true' })
+    if (routing) params.set('routing', routing)
+    return this.http.request<any>(
+      'POST',
+      `/${encodeURIComponent(indexName)}/_doc?${params.toString()}`,
+      source,
+    )
   }
 
   async bulk(index: string | null, ndjson: string, signal?: AbortSignal): Promise<BulkResult> {
@@ -412,6 +450,7 @@ export abstract class BaseClusterClient implements ClusterClient {
     signal?: AbortSignal,
     maxHits = 100_000,
   ): Promise<SearchHit[]> {
+    const exportBody = stripPagingFromBody(body)
     // Prefer PIT + search_after (ES 7.10+/8+, OpenSearch). Fall back to
     // scroll only when the _pit endpoint itself is unavailable.
     let pitId: unknown = null
@@ -424,12 +463,12 @@ export abstract class BaseClusterClient implements ClusterClient {
       )
       pitId = pitRes?.id ?? null
     } catch (e) {
-      if (e instanceof ApiError) return this.searchAllViaScroll(index, body, signal, maxHits)
+      if (e instanceof ApiError) return this.searchAllViaScroll(index, exportBody, signal, maxHits)
       throw e
     }
-    if (pitId == null) return this.searchAllViaScroll(index, body, signal, maxHits)
+    if (pitId == null) return this.searchAllViaScroll(index, exportBody, signal, maxHits)
     try {
-      return await this.searchViaPit(pitId, body, signal, maxHits)
+      return await this.searchViaPit(pitId, exportBody, signal, maxHits)
     } finally {
       // Best-effort cleanup; the PIT also expires on its own.
       void this.http.request('DELETE', '/_pit', { id: pitId }).catch(() => {})
@@ -549,11 +588,19 @@ export abstract class BaseClusterClient implements ClusterClient {
     dest: string,
     body: Record<string, unknown> | null,
   ): Promise<Record<string, unknown>> {
-    const res = await this.http.request<any>('POST', '/_reindex', {
-      source: { index: source },
-      dest: { index: dest },
-      ...(body ?? {}),
-    })
+    const res = await this.http.request<any>(
+      'POST',
+      '/_reindex',
+      {
+        source: { index: source },
+        dest: { index: dest },
+        ...(body ?? {}),
+      },
+      undefined,
+      undefined,
+      // Blocking by design; the default short socket timeout would abort it.
+      { timeoutMs: 0 },
+    )
     return (res ?? {}) as Record<string, unknown>
   }
 
@@ -803,19 +850,41 @@ export abstract class BaseClusterClient implements ClusterClient {
   }
 
   async saveIndexTemplate(name: string, body: Record<string, unknown>): Promise<void> {
-    const res = await this.http.request<any>(
-      'PUT',
-      `/_index_template/${encodeURIComponent(name)}`,
-      body,
-    )
-    if (res?.acknowledged === false) throw new Error('Cluster did not acknowledge')
+    try {
+      const res = await this.http.request<any>(
+        'PUT',
+        `/_index_template/${encodeURIComponent(name)}`,
+        body,
+      )
+      if (res?.acknowledged === false) throw new Error('Cluster did not acknowledge')
+    } catch (e) {
+      // Clusters without composable templates only expose the legacy /_template API.
+      if (e instanceof ApiError && e.status === 404) {
+        const res = await this.http.request<any>(
+          'PUT',
+          `/_template/${encodeURIComponent(name)}`,
+          body,
+        )
+        if (res?.acknowledged === false) throw new Error('Cluster did not acknowledge')
+        return
+      }
+      throw e
+    }
   }
 
   async deleteIndexTemplate(name: string): Promise<void> {
-    await this.http.request(
-      'DELETE',
-      `/_index_template/${encodeURIComponent(name)}`,
-    )
+    try {
+      await this.http.request(
+        'DELETE',
+        `/_index_template/${encodeURIComponent(name)}`,
+      )
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        await this.http.request('DELETE', `/_template/${encodeURIComponent(name)}`)
+        return
+      }
+      throw e
+    }
   }
 
   async saveComponentTemplate(name: string, body: Record<string, unknown>): Promise<void> {
