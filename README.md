@@ -118,6 +118,12 @@ KafkaJS входит в main bundle через esbuild, поэтому допо�
   SASL/PLAIN и SCRAM-SHA-256/SCRAM-SHA-512 (в том числе SASL поверх TLS). Объём загружаемой выборки
   задаётся в панели. Сообщения отображают partition, offset,
   timestamp, key, value и headers.
+  Бинарные значения можно декодировать по сохранённым профилям: Thrift (Binary/Compact), Avro и
+  Protobuf. Формат выбирается в панели Decode, затем профиль, а у сообщения — кнопка Decode.
+  Сжатие: поддерживаются gzip и snappy (xerial framing, совместимо с Java-клиентом Kafka).
+  Сообщения, сжатые LZ4 или ZSTD, прочитать нельзя — в kafkajs нет их кодеков, поэтому при чтении
+  будет явная ошибка. Декодирование Avro/Protobuf/Thrift работает с сырыми байтами сообщения и не
+  отбрасывает 5-байтовый префикс Confluent Schema Registry автоматически.
 - **Redis**: отдельный браузер для Standalone, Cluster и Sentinel с сохранёнными подключениями,
   ACL-пользователем/паролем, TLS и проверкой соединения. Поиск ключей выполняется через `SCAN`,
   доступны просмотр и создание/редактирование/удаление String, Hash, List, Set и Sorted Set,

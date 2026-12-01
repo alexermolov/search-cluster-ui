@@ -9,12 +9,22 @@ import {
   CompressionCodecs,
   CompressionTypes,
 } from 'kafkajs'
-import snappy from 'snappyjs'
+import { compressSnappy, decompressSnappy } from './snappy'
 
 ;(CompressionCodecs as any)[CompressionTypes.Snappy] = () => ({
-  compress: async (encoder: any) => Buffer.from(snappy.compress(encoder.buffer)),
-  decompress: async (buffer: Buffer) => Buffer.from(snappy.uncompress(buffer)),
+  compress: async (encoder: any) => compressSnappy(encoder.buffer),
+  decompress: async (buffer: Buffer) => decompressSnappy(buffer),
 })
+
+// kafkajs ships no LZ4/ZSTD codecs; fail loudly instead of throwing the
+// generic KafkaJSNotImplemented error so the UI can explain the limitation.
+const unsupportedCompressionCodec = (name: string) => () => {
+  throw new Error(
+    `${name} compressed messages are not supported. Use gzip or snappy instead.`,
+  )
+}
+;(CompressionCodecs as any)[CompressionTypes.LZ4] = unsupportedCompressionCodec('LZ4')
+;(CompressionCodecs as any)[CompressionTypes.ZSTD] = unsupportedCompressionCodec('ZSTD')
 import type {
   KafkaBatchProduceInput,
   KafkaMessageProduceInput,

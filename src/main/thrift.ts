@@ -777,7 +777,9 @@ function readCompactFieldHeader(
   if (type === 0) return { fieldId: 0, type: 0 }
 
   const delta = header >>> 4
-  const fieldId = delta === 0 ? previousFieldId + reader.readI16() : previousFieldId + delta
+  // A zero delta signals long form: the field id follows as an absolute
+  // (zigzag) i16, not as an offset from the previous field id.
+  const fieldId = delta === 0 ? reader.readI16() : previousFieldId + delta
   if (fieldId < -32768 || fieldId > 32767) {
     throw new Error(`Invalid Thrift compact field id: ${fieldId}`)
   }
@@ -1224,14 +1226,14 @@ function writeCompactStruct(
         writer.writeByte((delta << 4) | boolType)
       } else {
         writer.writeByte(boolType)
-        writer.writeSignedVarint(BigInt(delta), 3)
+        writer.writeSignedVarint(BigInt(field.id), 3)
       }
     } else {
       if (delta >= 1 && delta <= 15) {
         writer.writeByte((delta << 4) | typeId)
       } else {
         writer.writeByte(typeId)
-        writer.writeSignedVarint(BigInt(delta), 3)
+        writer.writeSignedVarint(BigInt(field.id), 3)
       }
       writeCompactValue(writer, fieldValue, field.type, ast)
     }
@@ -1277,14 +1279,14 @@ function writeCompactUnion(
           writer.writeByte((delta << 4) | boolType)
         } else {
           writer.writeByte(boolType)
-          writer.writeSignedVarint(BigInt(delta), 3)
+          writer.writeSignedVarint(BigInt(field.id), 3)
         }
       } else {
         if (delta >= 1 && delta <= 15) {
           writer.writeByte((delta << 4) | typeId)
         } else {
           writer.writeByte(typeId)
-          writer.writeSignedVarint(BigInt(delta), 3)
+          writer.writeSignedVarint(BigInt(field.id), 3)
         }
         writeCompactValue(writer, fieldValue, field.type, ast)
       }

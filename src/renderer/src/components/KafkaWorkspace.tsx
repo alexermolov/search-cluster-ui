@@ -895,6 +895,24 @@ function KafkaJsonViewer({ value }: { value: string }) {
 
 type DisplayMode = "text" | "base64" | "hex";
 
+type DecodeFormat = "thrift" | "avro" | "protobuf";
+
+type DecodeConfig =
+  | {
+      format: "thrift";
+      idl: string;
+      structName: string;
+      protocol: "binary" | "compact";
+    }
+  | { format: "avro"; schema: string }
+  | { format: "protobuf"; proto: string; messageName: string };
+
+const DECODE_FORMAT_LABELS: Record<DecodeFormat, string> = {
+  thrift: "Thrift",
+  avro: "Avro",
+  protobuf: "Protobuf",
+};
+
 function formatHexWithSpaces(hex: string): string {
   return hex.replace(/(.{2})/g, "$1 ").trim();
 }
@@ -909,15 +927,11 @@ function getDisplayValue(message: KafkaMessage, mode: DisplayMode): string | nul
 
 function KafkaMessageAccordion({
   message,
-  thriftIdl,
-  structName,
-  protocol,
+  decoder,
   loadingProfile,
 }: {
   message: KafkaMessage;
-  thriftIdl: string | null;
-  structName: string;
-  protocol: "binary" | "compact";
+  decoder: DecodeConfig | null;
   loadingProfile: boolean;
 }) {
   const [decodedJson, setDecodedJson] = useState<string | null>(null);
@@ -929,7 +943,7 @@ function KafkaMessageAccordion({
   useEffect(() => {
     setDecodedJson(null);
     setError(null);
-  }, [thriftIdl, structName, protocol]);
+  }, [decoder]);
 
   async function toggleDecode(): Promise<void> {
     if (decodedJson !== null) {
@@ -937,16 +951,27 @@ function KafkaMessageAccordion({
       setError(null);
       return;
     }
-    if (message.valueBase64 === null || !thriftIdl || !structName) return;
+    if (message.valueBase64 === null || !decoder) return;
     setDecoding(true);
     setError(null);
     try {
-      const value = await api.decodeKafkaThrift(
-        message.valueBase64,
-        thriftIdl,
-        structName,
-        protocol,
-      );
+      let value: unknown;
+      if (decoder.format === "thrift") {
+        value = await api.decodeKafkaThrift(
+          message.valueBase64,
+          decoder.idl,
+          decoder.structName,
+          decoder.protocol,
+        );
+      } else if (decoder.format === "avro") {
+        value = await api.decodeKafkaAvro(message.valueBase64, decoder.schema);
+      } else {
+        value = await api.decodeKafkaProtobuf(
+          message.valueBase64,
+          decoder.proto,
+          decoder.messageName,
+        );
+      }
       setDecodedJson(JSON.stringify(value, null, 2) ?? "null");
       if (detailsRef.current) detailsRef.current.open = true;
     } catch (reason) {
@@ -994,14 +1019,16 @@ function KafkaMessageAccordion({
               void toggleDecode();
             }}
             disabled={
-              message.valueBase64 === null ||
-              !thriftIdl ||
-              !structName ||
-              loadingProfile ||
-              decoding
+              message.valueBase64 === null || !decoder || loadingProfile || decoding
             }
           >
-            {decoding ? "Decoding…" : decodedJson !== null ? "Close decode" : "Decode"}
+            {decoding
+              ? "Decoding…"
+              : decodedJson !== null
+                ? "Close decode"
+                : decoder
+                  ? `Decode ${DECODE_FORMAT_LABELS[decoder.format]}`
+                  : "Decode"}
           </button>
         </div>
       </summary>
@@ -1058,10 +1085,11 @@ function KafkaTopicDetailDialog({
   const [tab, setTab] = useState<"partitions" | "groups">("partitions");
 
   const topicGroups = useMemo(() => {
-    return consumerGroups.filter((g) =>
-      g.members.some((member) =>
-        member.assignments.some((assignment) => assignment.topic === topic),
-      ),
+    return consumerGroups.filter(
+      (g) =>
+        g.members.some((member) =>
+          member.assignments.some((assignment) => assignment.topic === topic),
+        ) || Object.keys(g.lag[topic] ?? {}).length > 0,
     );
   }, [consumerGroups, topic]);
 
@@ -1247,6 +1275,28 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   const [selectedStructName, setSelectedStructName] = useState<string>(() => {
     try {
       return localStorage.getItem("kafka-thrift-selected-struct") || "";
+    } catch {
+      return "";
+    }
+  });
+  const [decodeFormat, setDecodeFormat] = useState<DecodeFormat>(() => {
+    try {
+      const raw = localStorage.getItem("kafka-decode-format");
+      return raw === "avro" || raw === "protobuf" ? raw : "thrift";
+    } catch {
+      return "thrift";
+    }
+  });
+  const [selectedAvroProfileId, setSelectedAvroProfileId] = useState<string>(() => {
+    try {
+      return localStorage.getItem("kafka-avro-selected-profile-id") || "";
+    } catch {
+      return "";
+    }
+  });
+  const [selectedProtobufProfileId, setSelectedProtobufProfileId] = useState<string>(() => {
+    try {
+      return localStorage.getItem("kafka-protobuf-selected-profile-id") || "";
     } catch {
       return "";
     }
@@ -1681,7 +1731,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
 
       const loadConsumerGroups = async () => {
         try {
-          const result = await api.fetchKafkaConsumerGroups(active.id, undefined, false);
+          const result = await api.fetchKafkaConsumerGroups(active.id, topic, true);
           setConsumerGroups(result);
         } catch (reason) {
           errors.push(errorMessage(reason));
@@ -1720,10 +1770,41 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
     return result;
   }
 
-  const selectedProfile = useMemo(
-    () => profiles.find((p) => p.id === selectedProfileId) ?? null,
-    [profiles, selectedProfileId],
-  );
+  const decoder = useMemo<DecodeConfig | null>(() => {
+    if (decodeFormat === "thrift") {
+      const profile = profiles.find((p) => p.id === selectedProfileId);
+      if (!profile || !selectedStructName) return null;
+      return {
+        format: "thrift",
+        idl: profile.idl,
+        structName: selectedStructName,
+        protocol: profile.protocol ?? "binary",
+      };
+    }
+    if (decodeFormat === "avro") {
+      const profile = avroProfiles.find((p) => p.id === selectedAvroProfileId);
+      if (!profile) return null;
+      return { format: "avro", schema: profile.schema };
+    }
+    const profile = protobufProfiles.find(
+      (p) => p.id === selectedProtobufProfileId,
+    );
+    if (!profile || !profile.messageName) return null;
+    return {
+      format: "protobuf",
+      proto: profile.proto,
+      messageName: profile.messageName,
+    };
+  }, [
+    decodeFormat,
+    profiles,
+    selectedProfileId,
+    selectedStructName,
+    avroProfiles,
+    selectedAvroProfileId,
+    protobufProfiles,
+    selectedProtobufProfileId,
+  ]);
 
 
   useEffect(() => {
@@ -1743,6 +1824,21 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     localStorage.setItem("kafka-thrift-selected-struct", selectedStructName);
   }, [selectedStructName]);
+
+  useEffect(() => {
+    localStorage.setItem("kafka-decode-format", decodeFormat);
+  }, [decodeFormat]);
+
+  useEffect(() => {
+    localStorage.setItem("kafka-avro-selected-profile-id", selectedAvroProfileId);
+  }, [selectedAvroProfileId]);
+
+  useEffect(() => {
+    localStorage.setItem(
+      "kafka-protobuf-selected-profile-id",
+      selectedProtobufProfileId,
+    );
+  }, [selectedProtobufProfileId]);
 
   useEffect(() => {
     if (!selectedProfileId) {
@@ -2397,8 +2493,19 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
                     </div>
                   </div>
                   <div className="kafka-tool-group">
-                    <div className="kafka-tool-label">Thrift decode</div>
+                    <div className="kafka-tool-label">Decode</div>
                     <div className="kafka-tool-controls">
+                      <select
+                        className="input"
+                        value={decodeFormat}
+                        onChange={(event) =>
+                          setDecodeFormat(event.target.value as DecodeFormat)
+                        }
+                      >
+                        <option value="thrift">Thrift</option>
+                        <option value="avro">Avro</option>
+                        <option value="protobuf">Protobuf</option>
+                      </select>
                       <button
                         className="btn"
                         onClick={() => setProfilesOpen(true)}
@@ -2417,42 +2524,86 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
                       >
                         Protobuf profiles
                       </button>
-                      <select
-                        className="input kafka-profile-select"
-                        value={selectedProfileId}
-                        onChange={(event) =>
-                          setSelectedProfileId(event.target.value)
-                        }
-                        disabled={!profiles.length}
-                      >
-                        <option value="">
-                          {profiles.length ? "Select profile…" : "No profiles"}
-                        </option>
-                        {profiles.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </select>
-                      {selectedProfileId && (
+                      {decodeFormat === "thrift" && (
+                        <>
+                          <select
+                            className="input kafka-profile-select"
+                            value={selectedProfileId}
+                            onChange={(event) =>
+                              setSelectedProfileId(event.target.value)
+                            }
+                            disabled={!profiles.length}
+                          >
+                            <option value="">
+                              {profiles.length ? "Select profile…" : "No profiles"}
+                            </option>
+                            {profiles.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
+                          </select>
+                          {selectedProfileId && (
+                            <select
+                              className="input kafka-struct-select"
+                              value={selectedStructName}
+                              onChange={(event) =>
+                                setSelectedStructName(event.target.value)
+                              }
+                              disabled={
+                                !profileStructs.length || loadingProfileStructs
+                              }
+                            >
+                              <option value="">
+                                {loadingProfileStructs
+                                  ? "Parsing…"
+                                  : "Select struct…"}
+                              </option>
+                              {profileStructs.map((s) => (
+                                <option key={s} value={s}>
+                                  {s}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </>
+                      )}
+                      {decodeFormat === "avro" && (
                         <select
-                          className="input kafka-struct-select"
-                          value={selectedStructName}
+                          className="input kafka-profile-select"
+                          value={selectedAvroProfileId}
                           onChange={(event) =>
-                            setSelectedStructName(event.target.value)
+                            setSelectedAvroProfileId(event.target.value)
                           }
-                          disabled={
-                            !profileStructs.length || loadingProfileStructs
-                          }
+                          disabled={!avroProfiles.length}
                         >
                           <option value="">
-                            {loadingProfileStructs
-                              ? "Parsing…"
-                              : "Select struct…"}
+                            {avroProfiles.length ? "Select schema…" : "No schemas"}
                           </option>
-                          {profileStructs.map((s) => (
-                            <option key={s} value={s}>
-                              {s}
+                          {avroProfiles.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      {decodeFormat === "protobuf" && (
+                        <select
+                          className="input kafka-profile-select"
+                          value={selectedProtobufProfileId}
+                          onChange={(event) =>
+                            setSelectedProtobufProfileId(event.target.value)
+                          }
+                          disabled={!protobufProfiles.length}
+                        >
+                          <option value="">
+                            {protobufProfiles.length
+                              ? "Select message…"
+                              : "No contracts"}
+                          </option>
+                          {protobufProfiles.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.messageName || p.name}
                             </option>
                           ))}
                         </select>
@@ -2488,10 +2639,10 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
                     <KafkaMessageAccordion
                       key={`${message.topic}-${message.partition}-${message.offset}`}
                       message={message}
-                      thriftIdl={selectedProfile?.idl ?? null}
-                      structName={selectedStructName}
-                      protocol={selectedProfile?.protocol ?? "binary"}
-                      loadingProfile={loadingProfileStructs}
+                      decoder={decoder}
+                      loadingProfile={
+                        decodeFormat === "thrift" && loadingProfileStructs
+                      }
                     />
                   ))}
                   {selectedTopic &&
