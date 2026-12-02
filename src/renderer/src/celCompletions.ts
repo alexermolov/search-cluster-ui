@@ -9,7 +9,8 @@ import { KAFKA_CEL_FIELDS } from "../../shared/cel";
  *   - built-in message identifiers (`topic`, `partition`, ...),
  *   - global functions and literals,
  *   - JSON payload fields found in the already-loaded messages
- *     (`value.customer.id`, `value['customer']`) and their string/map methods,
+ *     (`value.customer.id`, `value['customer']`) and the string/list/map methods
+ *     that apply to whatever value the path resolves to,
  *   - header names from the loaded messages (`headers['traceId']`).
  */
 
@@ -198,6 +199,7 @@ const STRING_METHODS = [
   "upperAscii",
 ];
 const MAP_METHODS = ["size", "keys", "containsKey"];
+const LIST_METHODS = ["size", "contains"];
 
 function methodSuggestions(names: string[], detail: string): CelSuggestion[] {
   return names.map((name) => ({
@@ -240,6 +242,29 @@ function fieldCommandSuggestions(
   return out;
 }
 
+/**
+ * Best-effort CEL type of the value reached by `objectPath`. Used to offer the
+ * methods that actually apply after a dot, including on nested payload fields
+ * (e.g. a string leaf `value.key` still exposes `contains`/`startsWith`).
+ */
+function pathValueType(
+  objectPath: string,
+  fields: CelMessageFields,
+): string | null {
+  const root = objectPath.split(".")[0];
+  if (root === "headers") return "map";
+  if (root === "topic") return "string";
+  if (root === "key" || root === "value") {
+    // The raw key/value are strings and member access parses JSON on demand, so
+    // nested paths take their type from the sampled payload instead.
+    if (objectPath === root) return "string";
+    const paths = root === "value" ? fields.value : fields.key;
+    const innerPath = objectPath.slice(root.length + 1);
+    return paths.find((field) => field.path === innerPath)?.type ?? null;
+  }
+  return null;
+}
+
 /** Direct child paths of `objectPath`, e.g. `value.user` -> `id`, `name`. */
 function directChildren(
   objectPath: string,
@@ -279,8 +304,6 @@ function memberSuggestions(
   caret: number,
   fields: CelMessageFields,
 ): CelCompletionResult | null {
-  const root = objectPath.split(".")[0];
-  const atRoot = objectPath === root;
   const lower = word.toLowerCase();
   const matches = (label: string): boolean =>
     label.toLowerCase().startsWith(lower);
@@ -296,15 +319,19 @@ function memberSuggestions(
     if (!IDENTIFIER_ONLY.test(child.label) || !matches(child.label)) continue;
     push(child);
   }
-  if (atRoot && root === "headers") {
-    for (const suggestion of methodSuggestions(MAP_METHODS, "map")) {
+  // Offer the methods of the value reached so far. This covers nested payload
+  // leaves (string/list/object), not just the root identifiers.
+  const type = pathValueType(objectPath, fields);
+  if (type === "string") {
+    for (const suggestion of methodSuggestions(STRING_METHODS, "string")) {
       if (matches(suggestion.label)) push(suggestion);
     }
-  } else if (
-    atRoot &&
-    (root === "topic" || root === "key" || root === "value")
-  ) {
-    for (const suggestion of methodSuggestions(STRING_METHODS, "string")) {
+  } else if (type === "list") {
+    for (const suggestion of methodSuggestions(LIST_METHODS, "list")) {
+      if (matches(suggestion.label)) push(suggestion);
+    }
+  } else if (type === "object" || type === "map") {
+    for (const suggestion of methodSuggestions(MAP_METHODS, "map")) {
       if (matches(suggestion.label)) push(suggestion);
     }
   }
