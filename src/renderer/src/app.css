@@ -777,13 +777,27 @@ body {
     white-space: nowrap;
 }
 
+.kafka-tool-action {
+    flex: 0 0 72px;
+    width: 72px;
+    min-width: 72px;
+    margin-left: auto;
+}
+
 .kafka-search-input {
     flex: 1;
     min-width: 180px;
+    max-width: 500px;
 }
 
 .kafka-search-mode {
+    width: 200px;
     min-width: 80px;
+    max-width: 200px;
+}
+
+.kafka-search-history {
+    margin-left: auto;
 }
 
 .kafka-search-error {
@@ -852,8 +866,113 @@ body {
     font-size: 10px;
 }
 
+.cel-suggestion-meta {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+}
+
+.cel-suggestion-kind {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--border-soft);
+    border-radius: 4px;
+    background: var(--bg-input);
+    color: var(--text-dim);
+    font-size: 11px;
+    line-height: 1;
+}
+
+.cel-suggestion-kind--field {
+    color: var(--green);
+}
+
+.cel-suggestion-kind--identifier {
+    color: var(--accent);
+}
+
+.cel-suggestion-kind--function {
+    color: var(--warn);
+}
+
+.cel-suggestion-kind--method {
+    color: var(--yellow);
+}
+
+.cel-suggestion-kind--keyword {
+    color: var(--text-dim);
+}
+
+.cel-suggestion-kind--header {
+    color: var(--red);
+}
+
+.cel-editor-modal {
+    width: 720px;
+    align-self: flex-start;
+    margin-top: 12vh;
+}
+
+.cel-editor-wrapper {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.cel-editor-textarea {
+    min-height: 120px;
+    font: 13px var(--mono);
+    resize: vertical;
+}
+
+.cel-editor-suggestions {
+    max-height: 200px;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-elevated);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+.cel-editor-examples {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.cel-editor-examples-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-dim);
+}
+
+.cel-editor-examples-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.cel-editor-empty {
+    font-size: 12px;
+    color: var(--text-dim);
+}
+
+.cel-editor-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
 .kafka-mode {
     min-width: 145px;
+    max-width: 200px;
 }
 
 .kafka-partition {
@@ -866,6 +985,7 @@ body {
 
 .kafka-limit {
     min-width: 125px;
+    max-width: 500px;
 }
 
 .kafka-offset-hint {
@@ -1103,6 +1223,9 @@ body {
 
     .kafka-tool-controls {
         flex-wrap: wrap;
+        display: flex;
+        flex-direction: row;
+        justify-content: space-between;
     }
 }
 
@@ -2771,20 +2894,25 @@ textarea.input {
     align-items: center;
     justify-content: center;
     min-height: 30px;
-    transition: background .15s, border-color .15s, color .15s, transform .08s, box-shadow .15s;
-    box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+    transition:
+        background 0.15s,
+        border-color 0.15s,
+        color 0.15s,
+        transform 0.08s,
+        box-shadow 0.15s;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
 .cm-panel.cm-search .cm-button:hover {
     background: var(--accent);
     border-color: var(--accent);
     color: #fff;
-    box-shadow: 0 3px 8px rgba(0,0,0,0.18);
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.18);
 }
 
 .cm-panel.cm-search .cm-button:active {
     transform: translateY(1px) scale(0.97);
-    box-shadow: 0 1px 2px rgba(0,0,0,0.10);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
 }
 
 .cm-panel.cm-search button[name="close"] {

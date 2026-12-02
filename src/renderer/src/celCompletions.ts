@@ -39,6 +39,29 @@ export type CelSuggestionKind =
   | "header"
   | "method";
 
+/**
+ * Right-aligned markers that distinguish the suggestion categories in the
+ * dropdown: payload fields, built-in message variables, and search functions
+ * (plus literals, headers and methods).
+ */
+export const CEL_SUGGESTION_ICONS: Record<CelSuggestionKind, string> = {
+  field: "▤",
+  identifier: "◆",
+  function: "ƒ",
+  method: "ƒ",
+  keyword: "≡",
+  header: "#",
+};
+
+export const CEL_SUGGESTION_KIND_LABELS: Record<CelSuggestionKind, string> = {
+  field: "field",
+  identifier: "system variable",
+  function: "function",
+  method: "method",
+  keyword: "literal",
+  header: "header",
+};
+
 export interface CelSuggestion {
   /** Text shown in the dropdown. */
   label: string;
@@ -145,6 +168,24 @@ const IDENTIFIER_TAIL = /[A-Za-z_]\w*$/;
 const IDENTIFIER_ONLY = /^[A-Za-z_]\w*$/;
 const CHAIN = /([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)$/;
 
+/** True when `text` ends inside an unterminated string literal. */
+function insideStringLiteral(text: string): boolean {
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === "\\") {
+        i += 1;
+      } else if (ch === quote) {
+        quote = null;
+      }
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    }
+  }
+  return quote !== null;
+}
+
 const FUNCTIONS = ["size", "has", "int", "double", "string", "lower", "upper"];
 const KEYWORDS = ["true", "false", "null"];
 const STRING_METHODS = [
@@ -168,6 +209,37 @@ function methodSuggestions(names: string[], detail: string): CelSuggestion[] {
   }));
 }
 
+/**
+ * Access snippets for every field/header discovered in the loaded messages,
+ * used to seed the command palette shown on an empty prefix.
+ */
+function fieldCommandSuggestions(
+  fields: CelMessageFields,
+  limit: number,
+): CelSuggestion[] {
+  const out: CelSuggestion[] = [];
+  const push = (
+    label: string,
+    detail: string,
+    kind: CelSuggestionKind,
+  ): void => {
+    out.push({ label, detail, kind });
+  };
+  for (const field of fields.value) {
+    if (out.length >= limit) return out;
+    push(`value.${field.path}`, field.type, "field");
+  }
+  for (const field of fields.key) {
+    if (out.length >= limit) return out;
+    push(`key.${field.path}`, field.type, "field");
+  }
+  for (const name of fields.headers) {
+    if (out.length >= limit) return out;
+    push(`headers['${name}']`, "header", "header");
+  }
+  return out;
+}
+
 /** Direct child paths of `objectPath`, e.g. `value.user` -> `id`, `name`. */
 function directChildren(
   objectPath: string,
@@ -186,7 +258,8 @@ function directChildren(
   }
   if (root === "value" || root === "key") {
     const paths = root === "value" ? fields.value : fields.key;
-    const prefix = `${objectPath}.`;
+    const innerPath = atRoot ? "" : objectPath.slice(root.length + 1);
+    const prefix = innerPath ? `${innerPath}.` : "";
     const seen = new Set<string>();
     for (const field of paths) {
       if (!field.path.startsWith(prefix)) continue;
@@ -309,18 +382,26 @@ export function celCompletions(
     return bracketSuggestions(chain[1], "'", "", from, clamped, fields);
   }
 
-  if (word.length === 0) return null;
+  // Don't suggest identifiers inside a plain string literal.
+  if (insideStringLiteral(upto)) return null;
 
+  // With an empty prefix (empty box, or right after an operator) list every
+  // available built-in so the dropdown doubles as a command palette. Fields and
+  // headers from the loaded messages are included here only, so a typed prefix
+  // keeps matching just variables/functions/literals.
   const lower = word.toLowerCase();
   const options: CelSuggestion[] = [];
   for (const identifier of KAFKA_CEL_FIELDS) {
     if (identifier.toLowerCase().startsWith(lower)) {
       options.push({
         label: identifier,
-        detail: "field",
+        detail: "variable",
         kind: "identifier",
       });
     }
+  }
+  if (lower === "") {
+    options.push(...fieldCommandSuggestions(fields, 40));
   }
   for (const name of FUNCTIONS) {
     if (name.startsWith(lower)) {
@@ -339,4 +420,34 @@ export function celCompletions(
     }
   }
   return options.length > 0 ? { from, to: clamped, options } : null;
+}
+
+/**
+ * Builds a list of example field-access snippets from the loaded messages.
+ * Shows nested value/key paths and header accesses.
+ */
+export function getCelFieldExamples(fields: CelMessageFields): string[] {
+  const out: string[] = [];
+  for (const field of fields.value) {
+    if (field.path.includes(".")) {
+      out.push(`value.${field.path}`);
+    }
+  }
+  for (const field of fields.key) {
+    if (field.path.includes(".")) {
+      out.push(`key.${field.path}`);
+    }
+  }
+  for (const name of fields.headers) {
+    out.push(`headers['${name}']`);
+  }
+  if (out.length === 0) {
+    for (const field of fields.value.slice(0, 5)) {
+      out.push(`value.${field.path}`);
+    }
+    for (const field of fields.key.slice(0, 3)) {
+      out.push(`key.${field.path}`);
+    }
+  }
+  return out.slice(0, 12);
 }

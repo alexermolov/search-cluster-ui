@@ -1,6 +1,10 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { celCompletions } from "../celCompletions";
+import {
+  CEL_SUGGESTION_ICONS,
+  CEL_SUGGESTION_KIND_LABELS,
+} from "../celCompletions";
 import type { CelMessageFields, CelSuggestion } from "../celCompletions";
 
 interface Props {
@@ -35,7 +39,26 @@ export function CelSearchInput({
   fields,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const [suggestions, setSuggestions] = useState<SuggestionState | null>(null);
+
+  // Keep the highlighted suggestion visible while moving with the arrow keys.
+  useEffect(() => {
+    if (!suggestions) return;
+    const list = listRef.current;
+    if (!list) return;
+    const active = list.querySelector<HTMLElement>(
+      `[data-index="${suggestions.index}"]`,
+    );
+    if (!active) return;
+    const listRect = list.getBoundingClientRect();
+    const itemRect = active.getBoundingClientRect();
+    if (itemRect.top < listRect.top) {
+      list.scrollTop -= listRect.top - itemRect.top;
+    } else if (itemRect.bottom > listRect.bottom) {
+      list.scrollTop += itemRect.bottom - listRect.bottom;
+    }
+  }, [suggestions]);
 
   const refresh = useCallback(() => {
     const input = inputRef.current;
@@ -160,14 +183,21 @@ export function CelSearchInput({
           refresh();
         }}
         onClick={refresh}
+        onFocus={refresh}
         onBlur={() => setSuggestions(null)}
       />
       {open && suggestions && (
-        <div className="cel-suggestions" id="cel-search-suggestions" role="listbox">
+        <div
+          className="cel-suggestions"
+          id="cel-search-suggestions"
+          role="listbox"
+          ref={listRef}
+        >
           {suggestions.options.map((option, index) => (
             <button
               key={`${option.kind}-${option.label}-${index}`}
               type="button"
+              data-index={index}
               className={`cel-suggestion${index === suggestions.index ? " active" : ""}`}
               role="option"
               aria-selected={index === suggestions.index}
@@ -175,9 +205,20 @@ export function CelSearchInput({
               onClick={() => accept(option)}
             >
               <span className="cel-suggestion-label">{option.label}</span>
-              {option.detail && (
-                <span className="cel-suggestion-detail">{option.detail}</span>
-              )}
+              <span className="cel-suggestion-meta">
+                {option.detail && (
+                  <span className="cel-suggestion-detail">
+                    {option.detail}
+                  </span>
+                )}
+                <span
+                  className={`cel-suggestion-kind cel-suggestion-kind--${option.kind}`}
+                  title={CEL_SUGGESTION_KIND_LABELS[option.kind]}
+                  aria-hidden="true"
+                >
+                  {CEL_SUGGESTION_ICONS[option.kind]}
+                </span>
+              </span>
             </button>
           ))}
         </div>

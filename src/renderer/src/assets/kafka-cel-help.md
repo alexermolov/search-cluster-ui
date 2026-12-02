@@ -38,6 +38,17 @@ key.tenantId == 'acme'
 While editing an expression in the search box, suggestions are drawn from the
 messages that are already loaded: `value.<field>`, `value['<field>']`,
 `headers['<name>']`, plus the built-in identifiers, functions and methods.
+Focusing an empty expression lists every available item, so the dropdown also
+works as a command palette. Each row carries a marker on the right:
+
+| Marker | Kind |
+| --- | --- |
+| ▤ | payload field (`value.…`, `key.…`) |
+| ◆ | system variable (`topic`, `partition`, …) |
+| ƒ | search function / method |
+| ≡ | literal (`true`, `false`, `null`) |
+| # | header |
+
 Press **Tab** or **Enter** to accept, the arrow keys to move, **Esc** to dismiss.
 
 ## Operators

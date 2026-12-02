@@ -47,8 +47,7 @@ import {
   type KafkaBatchProduceDraft,
 } from "./KafkaBatchSendDialog";
 import { ToolsDialog } from "./ToolsDialog";
-import { KafkaCelHelpDialog } from "./KafkaCelHelpDialog";
-import { CelSearchInput } from "./CelSearchInput";
+import { CelEditorModal } from "./CelEditorModal";
 import { collectCelMessageFields } from "../celCompletions";
 
 const EMPTY_TLS: KafkaTlsConfig = {
@@ -565,7 +564,9 @@ function KafkaProduceDialog({
         setError("Please select a Protobuf profile");
         return;
       }
-      protobufProfile = protobufProfiles.find((p) => p.id === draft.protobufProfileId);
+      protobufProfile = protobufProfiles.find(
+        (p) => p.id === draft.protobufProfileId,
+      );
       if (!protobufProfile) {
         setError("Selected Protobuf profile not found");
         return;
@@ -593,7 +594,10 @@ function KafkaProduceDialog({
             : undefined,
         protobuf:
           draft.format === "protobuf" && protobufProfile
-            ? { proto: protobufProfile.proto, messageName: protobufProfile.messageName }
+            ? {
+                proto: protobufProfile.proto,
+                messageName: protobufProfile.messageName,
+              }
             : undefined,
         headers: headersToRecord(draft.headers),
       });
@@ -629,12 +633,25 @@ function KafkaProduceDialog({
               className="input"
               value={draft.format}
               onChange={(event) => {
-                const format = event.target.value as KafkaProduceDraft["format"];
-                const wasJsonLike = draft.format === "json" || draft.format === "thrift" || draft.format === "avro" || draft.format === "protobuf";
+                const format = event.target
+                  .value as KafkaProduceDraft["format"];
+                const wasJsonLike =
+                  draft.format === "json" ||
+                  draft.format === "thrift" ||
+                  draft.format === "avro" ||
+                  draft.format === "protobuf";
                 const isBinaryLike = format === "base64" || format === "hex";
-                const isJsonLike = format === "json" || format === "thrift" || format === "avro" || format === "protobuf";
-                const wasBinaryLike = draft.format === "base64" || draft.format === "hex";
-                if ((wasJsonLike && isBinaryLike) || (wasBinaryLike && isJsonLike)) {
+                const isJsonLike =
+                  format === "json" ||
+                  format === "thrift" ||
+                  format === "avro" ||
+                  format === "protobuf";
+                const wasBinaryLike =
+                  draft.format === "base64" || draft.format === "hex";
+                if (
+                  (wasJsonLike && isBinaryLike) ||
+                  (wasBinaryLike && isJsonLike)
+                ) {
                   onDraftChange({ format, value: "" });
                 } else {
                   onDraftChange({ format });
@@ -927,11 +944,15 @@ function formatHexWithSpaces(hex: string): string {
   return hex.replace(/(.{2})/g, "$1 ").trim();
 }
 
-function getDisplayValue(message: KafkaMessage, mode: DisplayMode): string | null {
+function getDisplayValue(
+  message: KafkaMessage,
+  mode: DisplayMode,
+): string | null {
   if (message.value === null) return null;
   if (mode === "text") return message.value;
   if (mode === "base64") return message.valueBase64;
-  if (mode === "hex") return message.valueHex ? formatHexWithSpaces(message.valueHex) : null;
+  if (mode === "hex")
+    return message.valueHex ? formatHexWithSpaces(message.valueHex) : null;
   return message.value;
 }
 
@@ -1029,7 +1050,10 @@ function KafkaMessageAccordion({
               void toggleDecode();
             }}
             disabled={
-              message.valueBase64 === null || !decoder || loadingProfile || decoding
+              message.valueBase64 === null ||
+              !decoder ||
+              loadingProfile ||
+              decoding
             }
           >
             {decoding
@@ -1059,7 +1083,13 @@ function KafkaMessageAccordion({
         ) : (
           <pre
             className="mono"
-            style={{ whiteSpace: "pre-wrap", wordBreak: "break-all", background: "var(--bg-elevated)", borderRadius: "3px", padding: "6px 8px" }}
+            style={{
+              whiteSpace: "pre-wrap",
+              wordBreak: "break-all",
+              background: "var(--bg-elevated)",
+              borderRadius: "3px",
+              padding: "6px 8px",
+            }}
           >
             {displayValue}
           </pre>
@@ -1067,9 +1097,7 @@ function KafkaMessageAccordion({
         {Object.keys(message.headers).length > 0 && (
           <details>
             <summary>Headers ({Object.keys(message.headers).length})</summary>
-            <KafkaJsonViewer
-              value={JSON.stringify(message.headers, null, 2)}
-            />
+            <KafkaJsonViewer value={JSON.stringify(message.headers, null, 2)} />
           </details>
         )}
       </div>
@@ -1264,14 +1292,16 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
       return [];
     }
   });
-  const [protobufProfiles, setProtobufProfiles] = useState<ProtobufProfile[]>(() => {
-    try {
-      const raw = localStorage.getItem("kafka-protobuf-profiles");
-      return raw ? (JSON.parse(raw) as ProtobufProfile[]) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [protobufProfiles, setProtobufProfiles] = useState<ProtobufProfile[]>(
+    () => {
+      try {
+        const raw = localStorage.getItem("kafka-protobuf-profiles");
+        return raw ? (JSON.parse(raw) as ProtobufProfile[]) : [];
+      } catch {
+        return [];
+      }
+    },
+  );
   const [profilesOpen, setProfilesOpen] = useState(false);
   const [avroProfilesOpen, setAvroProfilesOpen] = useState(false);
   const [protobufProfilesOpen, setProtobufProfilesOpen] = useState(false);
@@ -1297,20 +1327,23 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
       return "thrift";
     }
   });
-  const [selectedAvroProfileId, setSelectedAvroProfileId] = useState<string>(() => {
-    try {
-      return localStorage.getItem("kafka-avro-selected-profile-id") || "";
-    } catch {
-      return "";
-    }
-  });
-  const [selectedProtobufProfileId, setSelectedProtobufProfileId] = useState<string>(() => {
-    try {
-      return localStorage.getItem("kafka-protobuf-selected-profile-id") || "";
-    } catch {
-      return "";
-    }
-  });
+  const [selectedAvroProfileId, setSelectedAvroProfileId] = useState<string>(
+    () => {
+      try {
+        return localStorage.getItem("kafka-avro-selected-profile-id") || "";
+      } catch {
+        return "";
+      }
+    },
+  );
+  const [selectedProtobufProfileId, setSelectedProtobufProfileId] =
+    useState<string>(() => {
+      try {
+        return localStorage.getItem("kafka-protobuf-selected-profile-id") || "";
+      } catch {
+        return "";
+      }
+    });
   const [profileStructs, setProfileStructs] = useState<string[]>([]);
   const [loadingProfileStructs, setLoadingProfileStructs] = useState(false);
   const [totalMessages, setTotalMessages] = useState(0);
@@ -1324,7 +1357,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
       return "text";
     }
   });
-  const [celHelpOpen, setCelHelpOpen] = useState(false);
+  const [celEditorOpen, setCelEditorOpen] = useState(false);
   const [searchResults, setSearchResults] = useState<KafkaMessage[] | null>(
     null,
   );
@@ -1431,7 +1464,14 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
     return messages.filter((_, index) =>
       searchableMessages[index].includes(lowered),
     );
-  }, [messages, search, searchMode, celFilter, searchableMessages, searchResults]);
+  }, [
+    messages,
+    search,
+    searchMode,
+    celFilter,
+    searchableMessages,
+    searchResults,
+  ]);
   const visibleTopics = useMemo(() => {
     const needle = topicFilter.trim().toLocaleLowerCase();
     return needle
@@ -1802,7 +1842,11 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
 
       const loadConsumerGroups = async () => {
         try {
-          const result = await api.fetchKafkaConsumerGroups(active.id, topic, true);
+          const result = await api.fetchKafkaConsumerGroups(
+            active.id,
+            topic,
+            true,
+          );
           setConsumerGroups(result);
         } catch (reason) {
           errors.push(errorMessage(reason));
@@ -1828,9 +1872,12 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
     await api.produceKafkaMessage(active.id, input);
     addToast(`Event sent to "${input.topic}"`, "success");
   }
-  async function produceBatch(
-    input: KafkaBatchProduceInput,
-  ): Promise<{ sent: number; failed: number; errors: string[]; tookMs: number }> {
+  async function produceBatch(input: KafkaBatchProduceInput): Promise<{
+    sent: number;
+    failed: number;
+    errors: string[];
+    tookMs: number;
+  }> {
     if (!active) throw new Error("No Kafka connection selected");
     setError(null);
     const result = await api.produceKafkaBatch(active.id, input);
@@ -1877,7 +1924,6 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
     selectedProtobufProfileId,
   ]);
 
-
   useEffect(() => {
     localStorage.setItem("kafka-thrift-profiles", JSON.stringify(profiles));
   }, [profiles]);
@@ -1885,7 +1931,10 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
     localStorage.setItem("kafka-avro-profiles", JSON.stringify(avroProfiles));
   }, [avroProfiles]);
   useEffect(() => {
-    localStorage.setItem("kafka-protobuf-profiles", JSON.stringify(protobufProfiles));
+    localStorage.setItem(
+      "kafka-protobuf-profiles",
+      JSON.stringify(protobufProfiles),
+    );
   }, [protobufProfiles]);
 
   useEffect(() => {
@@ -1901,7 +1950,10 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   }, [decodeFormat]);
 
   useEffect(() => {
-    localStorage.setItem("kafka-avro-selected-profile-id", selectedAvroProfileId);
+    localStorage.setItem(
+      "kafka-avro-selected-profile-id",
+      selectedAvroProfileId,
+    );
   }, [selectedAvroProfileId]);
 
   useEffect(() => {
@@ -1986,12 +2038,13 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
     }, [visibleTopics]),
     onBackToPicker: onClose,
     onExportConnections: async () => {
-      const path = await api.exportKafkaConnections()
-      if (path) addToast(`Connections exported to ${path}`, "success")
+      const path = await api.exportKafkaConnections();
+      if (path) addToast(`Connections exported to ${path}`, "success");
     },
     onImportConnections: async () => {
-      const result = await api.importKafkaConnections()
-      if (result.length > 0) addToast(`${result.length} connections imported`, "success")
+      const result = await api.importKafkaConnections();
+      if (result.length > 0)
+        addToast(`${result.length} connections imported`, "success");
     },
   });
 
@@ -2010,7 +2063,11 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
           </button>
           <button
             className="icon-btn"
-            title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+            title={
+              theme === "dark"
+                ? "Switch to light theme"
+                : "Switch to dark theme"
+            }
             onClick={toggleTheme}
           >
             {theme === "dark" ? "☀" : "☾"}
@@ -2088,10 +2145,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
           >
             + Add
           </button>
-          <button
-            className="btn btn-block"
-            onClick={() => setImportOpen(true)}
-          >
+          <button className="btn btn-block" onClick={() => setImportOpen(true)}>
             Import
           </button>
         </div>
@@ -2493,7 +2547,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
                         ))}
                       </select>
                       <button
-                        className="btn btn-primary"
+                        className="btn btn-primary kafka-tool-action"
                         onClick={() => void loadMessages()}
                         disabled={!selectedTopic || loadingMessages}
                       >
@@ -2525,25 +2579,31 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
                         <option value="text">Text</option>
                         <option value="cel">CEL</option>
                       </select>
-                      <CelSearchInput
-                        value={search}
-                        onChange={(next) => {
-                          cancelSearch();
-                          setSearch(next);
-                          setSearchResults(null);
-                          setSearchScanned(0);
-                        }}
-                        placeholder={
-                          searchMode === "cel"
-                            ? "e.g. value.status == 'error' && partition == 0"
-                            : "Filter loaded messages or search topic history…"
-                        }
-                        disabled={!selectedTopic}
-                        enabled={searchMode === "cel"}
-                        fields={celMessageFields}
-                      />
+                      {searchMode === "text" ? (
+                        <input
+                          className="input kafka-search-input"
+                          value={search}
+                          placeholder="Filter loaded messages or search topic history…"
+                          disabled={!selectedTopic}
+                          onChange={(event) => {
+                            cancelSearch();
+                            setSearch(event.target.value);
+                            setSearchResults(null);
+                            setSearchScanned(0);
+                          }}
+                        />
+                      ) : (
+                        <input
+                          className="input kafka-search-input"
+                          readOnly
+                          value={search}
+                          placeholder="Click to edit CEL filter…"
+                          disabled={!selectedTopic}
+                          onClick={() => setCelEditorOpen(true)}
+                        />
+                      )}
                       <button
-                        className="btn"
+                        className="btn kafka-search-history kafka-tool-action"
                         onClick={() => void searchTopic()}
                         disabled={
                           !selectedTopic ||
@@ -2553,17 +2613,8 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
                           (searchMode === "cel" && celFilter.error !== null)
                         }
                       >
-                        Search history
+                        Search
                       </button>
-                      {searchMode === "cel" && (
-                        <button
-                          className="btn"
-                          onClick={() => setCelHelpOpen(true)}
-                          title="CEL filter syntax"
-                        >
-                          CEL help
-                        </button>
-                      )}
                       {searching && (
                         <button className="btn" onClick={cancelSearch}>
                           Cancel
@@ -2647,7 +2698,9 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
                             disabled={!profiles.length}
                           >
                             <option value="">
-                              {profiles.length ? "Select profile…" : "No profiles"}
+                              {profiles.length
+                                ? "Select profile…"
+                                : "No profiles"}
                             </option>
                             {profiles.map((p) => (
                               <option key={p.id} value={p.id}>
@@ -2690,7 +2743,9 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
                           disabled={!avroProfiles.length}
                         >
                           <option value="">
-                            {avroProfiles.length ? "Select schema…" : "No schemas"}
+                            {avroProfiles.length
+                              ? "Select schema…"
+                              : "No schemas"}
                           </option>
                           {avroProfiles.map((p) => (
                             <option key={p.id} value={p.id}>
@@ -2867,8 +2922,18 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
         onClose={() => setPaletteOpen(false)}
       />
       <ToolsDialog open={toolsOpen} onClose={() => setToolsOpen(false)} />
-      {celHelpOpen && (
-        <KafkaCelHelpDialog onClose={() => setCelHelpOpen(false)} />
+      {celEditorOpen && (
+        <CelEditorModal
+          value={search}
+          onChange={(next) => {
+            cancelSearch();
+            setSearch(next);
+            setSearchResults(null);
+            setSearchScanned(0);
+          }}
+          onClose={() => setCelEditorOpen(false)}
+          fields={celMessageFields}
+        />
       )}
     </div>
   );
