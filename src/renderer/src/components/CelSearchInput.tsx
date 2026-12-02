@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { celCompletions } from "../celCompletions";
 import {
@@ -40,6 +40,7 @@ export function CelSearchInput({
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const suggestionId = useId();
   const [suggestions, setSuggestions] = useState<SuggestionState | null>(null);
 
   // Keep the highlighted suggestion visible while moving with the arrow keys.
@@ -84,13 +85,20 @@ export function CelSearchInput({
     (suggestion: CelSuggestion) => {
       const input = inputRef.current;
       if (!input || !suggestions) return;
-      const insert = suggestion.insertText ?? suggestion.label;
+      const keepExistingCall =
+        suggestion.insertText?.endsWith("()") === true &&
+        /^\s*\(/.test(input.value.slice(suggestions.to));
+      const insert = keepExistingCall
+        ? suggestion.label
+        : (suggestion.insertText ?? suggestion.label);
       const next =
         input.value.slice(0, suggestions.from) +
         insert +
         input.value.slice(suggestions.to);
       const caret =
-        suggestions.from + insert.length + (suggestion.caretOffset ?? 0);
+        suggestions.from +
+        insert.length +
+        (keepExistingCall ? 0 : (suggestion.caretOffset ?? 0));
       setSuggestions(null);
       onChange(next);
       requestAnimationFrame(() => {
@@ -164,7 +172,10 @@ export function CelSearchInput({
         role="combobox"
         aria-autocomplete="list"
         aria-expanded={open}
-        aria-controls="cel-search-suggestions"
+        aria-controls={`${suggestionId}-list`}
+        aria-activedescendant={
+          open ? `${suggestionId}-option-${suggestions.index}` : undefined
+        }
         onChange={(event) => {
           onChange(event.target.value);
           refresh();
@@ -189,7 +200,7 @@ export function CelSearchInput({
       {open && suggestions && (
         <div
           className="cel-suggestions"
-          id="cel-search-suggestions"
+          id={`${suggestionId}-list`}
           role="listbox"
           ref={listRef}
         >
@@ -197,6 +208,7 @@ export function CelSearchInput({
             <button
               key={`${option.kind}-${option.label}-${index}`}
               type="button"
+              id={`${suggestionId}-option-${index}`}
               data-index={index}
               className={`cel-suggestion${index === suggestions.index ? " active" : ""}`}
               role="option"

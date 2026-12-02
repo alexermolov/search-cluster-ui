@@ -35,9 +35,10 @@ key.tenantId == 'acme'
 
 ## Autocompletion
 
-While editing an expression in the search box, suggestions are drawn from the
-messages that are already loaded: `value.<field>`, `value['<field>']`,
-`headers['<name>']`, plus the built-in identifiers, functions and methods.
+While editing an expression, suggestions are drawn from the messages that are
+already loaded: `value.<field>`, `value['<field>']`, `headers['<name>']`, plus
+the built-in identifiers, functions and methods. JSON keys that are not valid
+identifiers (for example `customer-id`) are inserted with bracket notation.
 Focusing an empty expression lists every available item, so the dropdown also
 works as a command palette. Each row carries a marker on the right:
 
@@ -50,6 +51,9 @@ works as a command palette. Each row carries a marker on the right:
 | # | header |
 
 Press **Tab** or **Enter** to accept, the arrow keys to move, **Esc** to dismiss.
+The editor validates the expression and previews how many loaded messages match.
+Use **Search history** to scan the selected topic beyond the messages already
+loaded.
 
 ## Operators
 

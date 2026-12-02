@@ -16,6 +16,7 @@ import { KAFKA_CEL_FIELDS } from "../../shared/cel";
 
 export interface CelField {
   path: string;
+  segments: string[];
   type: string;
 }
 
@@ -120,6 +121,7 @@ function collectJsonFields(
   prefix: string,
   out: Map<string, CelField>,
   depth: number,
+  segments: string[] = [],
 ): void {
   if (
     depth > 8 ||
@@ -131,8 +133,12 @@ function collectJsonFields(
   }
   for (const [name, child] of Object.entries(value as Record<string, unknown>)) {
     const path = prefix ? `${prefix}.${name}` : name;
-    if (!out.has(path)) out.set(path, { path, type: celType(child) });
-    collectJsonFields(child, path, out, depth + 1);
+    const childSegments = [...segments, name];
+    const fieldKey = JSON.stringify(childSegments);
+    if (!out.has(fieldKey)) {
+      out.set(fieldKey, { path, segments: childSegments, type: celType(child) });
+    }
+    collectJsonFields(child, path, out, depth + 1, childSegments);
   }
 }
 
@@ -201,6 +207,29 @@ const STRING_METHODS = [
 const MAP_METHODS = ["size", "keys", "containsKey"];
 const LIST_METHODS = ["size", "contains"];
 
+function escapeCelString(value: string, quote: string): string {
+  return value
+    .replace(/\\/g, "\\\\")
+    .replace(/\n/g, "\\n")
+    .replace(/\r/g, "\\r")
+    .replace(/\t/g, "\\t")
+    .replace(new RegExp(quote, "g"), `\\${quote}`);
+}
+
+function celFieldAccess(root: "value" | "key", segments: string[]): string {
+  return segments.reduce(
+    (access, segment) =>
+      /^[A-Za-z_]\w*$/.test(segment)
+        ? `${access}.${segment}`
+        : `${access}["${escapeCelString(segment, '"')}"]`,
+    root,
+  );
+}
+
+function celHeaderAccess(name: string): string {
+  return `headers['${escapeCelString(name, "'")}']`;
+}
+
 function methodSuggestions(names: string[], detail: string): CelSuggestion[] {
   return names.map((name) => ({
     label: name,
@@ -229,15 +258,15 @@ function fieldCommandSuggestions(
   };
   for (const field of fields.value) {
     if (out.length >= limit) return out;
-    push(`value.${field.path}`, field.type, "field");
+    push(celFieldAccess("value", field.segments), field.type, "field");
   }
   for (const field of fields.key) {
     if (out.length >= limit) return out;
-    push(`key.${field.path}`, field.type, "field");
+    push(celFieldAccess("key", field.segments), field.type, "field");
   }
   for (const name of fields.headers) {
     if (out.length >= limit) return out;
-    push(`headers['${name}']`, "header", "header");
+    push(celHeaderAccess(name), "header", "header");
   }
   return out;
 }
@@ -259,8 +288,16 @@ function pathValueType(
     // nested paths take their type from the sampled payload instead.
     if (objectPath === root) return "string";
     const paths = root === "value" ? fields.value : fields.key;
-    const innerPath = objectPath.slice(root.length + 1);
-    return paths.find((field) => field.path === innerPath)?.type ?? null;
+    const innerSegments = objectPath.slice(root.length + 1).split(".");
+    return (
+      paths.find(
+        (field) =>
+          field.segments.length === innerSegments.length &&
+          field.segments.every(
+            (segment, index) => segment === innerSegments[index],
+          ),
+      )?.type ?? null
+    );
   }
   return null;
 }
@@ -283,15 +320,23 @@ function directChildren(
   }
   if (root === "value" || root === "key") {
     const paths = root === "value" ? fields.value : fields.key;
-    const innerPath = atRoot ? "" : objectPath.slice(root.length + 1);
-    const prefix = innerPath ? `${innerPath}.` : "";
+    const innerSegments = atRoot
+      ? []
+      : objectPath.slice(root.length + 1).split(".");
     const seen = new Set<string>();
     for (const field of paths) {
-      if (!field.path.startsWith(prefix)) continue;
-      const rest = field.path.slice(prefix.length);
-      if (!rest || rest.includes(".") || seen.has(rest)) continue;
-      seen.add(rest);
-      out.push({ label: rest, detail: field.type, kind: "field" });
+      if (
+        field.segments.length !== innerSegments.length + 1 ||
+        !innerSegments.every(
+          (segment, index) => field.segments[index] === segment,
+        )
+      ) {
+        continue;
+      }
+      const child = field.segments[field.segments.length - 1];
+      if (seen.has(child)) continue;
+      seen.add(child);
+      out.push({ label: child, detail: field.type, kind: "field" });
     }
   }
   return out;
@@ -301,7 +346,7 @@ function memberSuggestions(
   objectPath: string,
   word: string,
   from: number,
-  caret: number,
+  to: number,
   fields: CelMessageFields,
 ): CelCompletionResult | null {
   const lower = word.toLowerCase();
@@ -335,7 +380,7 @@ function memberSuggestions(
       if (matches(suggestion.label)) push(suggestion);
     }
   }
-  return options.length > 0 ? { from, to: caret, options } : null;
+  return options.length > 0 ? { from, to, options } : null;
 }
 
 function bracketSuggestions(
@@ -343,8 +388,9 @@ function bracketSuggestions(
   quote: string,
   partial: string,
   from: number,
-  caret: number,
+  to: number,
   fields: CelMessageFields,
+  includeOpeningQuote = false,
 ): CelCompletionResult | null {
   const lower = partial.toLowerCase();
   const options: CelSuggestion[] = [];
@@ -355,12 +401,37 @@ function bracketSuggestions(
     seen.add(child.label);
     options.push({
       label: child.label,
-      insertText: `${child.label}${quote}]`,
+      insertText:
+        (includeOpeningQuote ? quote : "") +
+        escapeCelString(child.label, quote) +
+        quote +
+        "]",
       detail: child.detail,
       kind: child.kind,
     });
   }
-  return options.length > 0 ? { from, to: caret, options } : null;
+  return options.length > 0 ? { from, to, options } : null;
+}
+
+function bracketReplacementEnd(
+  text: string,
+  caret: number,
+  quote: string,
+): number {
+  let index = caret;
+  while (index < text.length) {
+    if (text[index] === "\\") {
+      index += 2;
+      continue;
+    }
+    if (text[index] === quote) {
+      index += 1;
+      while (/\s/.test(text[index] ?? "")) index += 1;
+      return text[index] === "]" ? index + 1 : index;
+    }
+    index += 1;
+  }
+  return text.length;
 }
 
 /**
@@ -386,7 +457,7 @@ export function celCompletions(
       bracket[2],
       bracket[3],
       from,
-      clamped,
+      bracketReplacementEnd(text, clamped, bracket[2]),
       fields,
     );
   }
@@ -394,19 +465,21 @@ export function celCompletions(
   const wordMatch = IDENTIFIER_TAIL.exec(upto);
   const word = wordMatch ? wordMatch[0] : "";
   const from = clamped - word.length;
+  const suffix = /^[A-Za-z0-9_]*/.exec(text.slice(clamped))?.[0] ?? "";
+  const to = clamped + suffix.length;
   const trimmedBefore = text.slice(0, from).replace(/\s+$/, "");
 
   if (trimmedBefore.endsWith(".")) {
     const chain = CHAIN.exec(trimmedBefore.slice(0, trimmedBefore.length - 1));
     if (!chain) return null;
-    return memberSuggestions(chain[1], word, from, clamped, fields);
+    return memberSuggestions(chain[1], word, from, to, fields);
   }
 
   // An opening bracket without a quote yet: headers[ ->
   if (trimmedBefore.endsWith("[")) {
     const chain = CHAIN.exec(trimmedBefore.slice(0, trimmedBefore.length - 1));
     if (!chain) return null;
-    return bracketSuggestions(chain[1], "'", "", from, clamped, fields);
+    return bracketSuggestions(chain[1], "'", "", from, to, fields, true);
   }
 
   // Don't suggest identifiers inside a plain string literal.
@@ -446,7 +519,7 @@ export function celCompletions(
       options.push({ label: keyword, detail: "literal", kind: "keyword" });
     }
   }
-  return options.length > 0 ? { from, to: clamped, options } : null;
+  return options.length > 0 ? { from, to, options } : null;
 }
 
 /**
@@ -456,24 +529,30 @@ export function celCompletions(
 export function getCelFieldExamples(fields: CelMessageFields): string[] {
   const out: string[] = [];
   for (const field of fields.value) {
-    if (field.path.includes(".")) {
-      out.push(`value.${field.path}`);
+    if (
+      field.segments.length > 1 ||
+      field.segments.some((segment) => !IDENTIFIER_ONLY.test(segment))
+    ) {
+      out.push(celFieldAccess("value", field.segments));
     }
   }
   for (const field of fields.key) {
-    if (field.path.includes(".")) {
-      out.push(`key.${field.path}`);
+    if (
+      field.segments.length > 1 ||
+      field.segments.some((segment) => !IDENTIFIER_ONLY.test(segment))
+    ) {
+      out.push(celFieldAccess("key", field.segments));
     }
   }
   for (const name of fields.headers) {
-    out.push(`headers['${name}']`);
+    out.push(celHeaderAccess(name));
   }
   if (out.length === 0) {
     for (const field of fields.value.slice(0, 5)) {
-      out.push(`value.${field.path}`);
+      out.push(celFieldAccess("value", field.segments));
     }
     for (const field of fields.key.slice(0, 3)) {
-      out.push(`key.${field.path}`);
+      out.push(celFieldAccess("key", field.segments));
     }
   }
   return out.slice(0, 12);

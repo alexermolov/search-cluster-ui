@@ -2556,7 +2556,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
                     </div>
                   </div>
                   <div className="kafka-tool-group">
-                    <div className="kafka-tool-label">Search</div>
+                    <div className="kafka-tool-label">Filter / search</div>
                     <div className="kafka-tool-controls">
                       <select
                         className="input kafka-search-mode"
@@ -2597,7 +2597,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
                           className="input kafka-search-input"
                           readOnly
                           value={search}
-                          placeholder="Click to edit CEL filter…"
+                          placeholder="Edit filter for loaded messages and history…"
                           disabled={!selectedTopic}
                           onClick={() => setCelEditorOpen(true)}
                         />
@@ -2613,7 +2613,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
                           (searchMode === "cel" && celFilter.error !== null)
                         }
                       >
-                        Search
+                        Search history
                       </button>
                       {searching && (
                         <button className="btn" onClick={cancelSearch}>
@@ -2933,6 +2933,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
           }}
           onClose={() => setCelEditorOpen(false)}
           fields={celMessageFields}
+          messages={messages}
         />
       )}
     </div>

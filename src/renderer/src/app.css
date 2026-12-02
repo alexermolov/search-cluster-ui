@@ -800,6 +800,12 @@ body {
     margin-left: auto;
 }
 
+.kafka-search-history.kafka-tool-action {
+    flex-basis: 112px;
+    width: 112px;
+    min-width: 112px;
+}
+
 .kafka-search-error {
     font-size: 11px;
     color: var(--danger, #e5484d);
@@ -913,8 +919,8 @@ body {
 
 .cel-editor-modal {
     width: 720px;
-    align-self: flex-start;
-    margin-top: 12vh;
+    align-self: center;
+    max-height: calc(100vh - 40px);
 }
 
 .cel-editor-wrapper {
@@ -931,12 +937,26 @@ body {
 }
 
 .cel-editor-suggestions {
+    position: absolute;
+    top: calc(100% + 2px);
+    left: 0;
+    right: 0;
+    z-index: 20;
     max-height: 200px;
     overflow: auto;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--bg-elevated);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+.cel-editor-status {
+    font-size: 12px;
+    color: var(--text-dim);
+}
+
+.cel-editor-status.error {
+    color: var(--danger, #e5484d);
 }
 
 .cel-editor-examples {
