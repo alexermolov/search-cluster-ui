@@ -405,6 +405,7 @@ export async function fetchKafkaConsumerGroups(
 
   // Keep the number of concurrent broker requests bounded on large clusters.
   const offsetMap = new Map<string, Map<string, Map<number, string>>>()
+  const offsetErrors = new Map<string, string>()
   if (includeLag) {
     // When filtering by topic, fetch offsets for ALL groups so we can also
     // discover groups that have stored offsets for the topic but no active members.
@@ -423,8 +424,11 @@ export async function fetchKafkaConsumerGroups(
               topicMap.set(topicOffset.topic, partitionMap)
             }
             offsetMap.set(groupId, topicMap)
-          } catch {
-            // Group may not have offsets yet
+          } catch (reason) {
+            offsetErrors.set(
+              groupId,
+              reason instanceof Error ? reason.message : String(reason),
+            )
           }
         }),
       )
@@ -462,6 +466,7 @@ export async function fetchKafkaConsumerGroups(
 
   const topicsToFetch = includeLag ? (topic ? [topic] : Array.from(allTopics)) : []
   const topicHighOffsets = new Map<string, Map<number, string>>()
+  const highOffsetErrors = new Map<string, string>()
   for (let offset = 0; offset < topicsToFetch.length; offset += KAFKA_OFFSET_CONCURRENCY) {
     await Promise.all(
       topicsToFetch.slice(offset, offset + KAFKA_OFFSET_CONCURRENCY).map(async (topicToFetch) => {
@@ -472,8 +477,11 @@ export async function fetchKafkaConsumerGroups(
             map.set(o.partition, o.high)
           }
           topicHighOffsets.set(topicToFetch, map)
-        } catch {
-          // Topic may not exist
+        } catch (reason) {
+          highOffsetErrors.set(
+            topicToFetch,
+            reason instanceof Error ? reason.message : String(reason),
+          )
         }
       }),
     )
@@ -483,24 +491,35 @@ export async function fetchKafkaConsumerGroups(
     .filter((desc) => !topic || relevantGroupIds.includes(desc.groupId))
     .map((desc): KafkaConsumerGroupInfo => {
       const lag: Record<string, Record<string, number>> = {}
+      const lagErrors: Record<string, string> = {}
+      const offsets: Record<string, Record<string, string>> = {}
       const groupOffsets = offsetMap.get(desc.groupId)
 
       if (groupOffsets) {
         for (const [offsetTopic, partitionMap] of groupOffsets) {
           if (topic && offsetTopic !== topic) continue
           const highMap = topicHighOffsets.get(offsetTopic)
-          if (!highMap) continue
+          const topicOffset: Record<string, string> = {}
           const topicLag: Record<string, number> = {}
           for (const [partition, currentOffset] of partitionMap) {
-            const high = highMap.get(partition)
+            topicOffset[String(partition)] = currentOffset
+            const high = highMap?.get(partition)
             if (high !== undefined) {
               const lagValue = Number(high) - Number(currentOffset)
               topicLag[String(partition)] = lagValue >= 0 ? lagValue : 0
             }
           }
+          if (Object.keys(topicOffset).length > 0) {
+            offsets[offsetTopic] = topicOffset
+          }
           if (Object.keys(topicLag).length > 0) {
             lag[offsetTopic] = topicLag
           }
+        }
+      }
+      for (const [errorTopic, error] of highOffsetErrors) {
+        if (!topic || topic === errorTopic) {
+          lagErrors[errorTopic] = error
         }
       }
 
@@ -519,6 +538,11 @@ export async function fetchKafkaConsumerGroups(
           }),
         ),
         lag,
+        lagErrors,
+        offsets,
+        ...(offsetErrors.has(desc.groupId)
+          ? { offsetError: offsetErrors.get(desc.groupId) }
+          : {}),
       }
     })
   } finally {

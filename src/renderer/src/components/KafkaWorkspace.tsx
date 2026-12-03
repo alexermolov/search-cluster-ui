@@ -1112,6 +1112,7 @@ function KafkaTopicDetailDialog({
   loadingPartitions,
   loadingConsumerGroups,
   onClose,
+  onRefresh,
 }: {
   topic: string;
   partitions: KafkaPartitionInfo[];
@@ -1119,6 +1120,7 @@ function KafkaTopicDetailDialog({
   loadingPartitions: boolean;
   loadingConsumerGroups: boolean;
   onClose: () => void;
+  onRefresh: () => void;
 }) {
   const [tab, setTab] = useState<"partitions" | "groups">("partitions");
 
@@ -1127,7 +1129,9 @@ function KafkaTopicDetailDialog({
       (g) =>
         g.members.some((member) =>
           member.assignments.some((assignment) => assignment.topic === topic),
-        ) || Object.keys(g.lag[topic] ?? {}).length > 0,
+        ) ||
+        Object.keys(g.offsets[topic] ?? {}).length > 0 ||
+        Object.keys(g.lag[topic] ?? {}).length > 0,
     );
   }, [consumerGroups, topic]);
 
@@ -1216,37 +1220,79 @@ function KafkaTopicDetailDialog({
                         Protocol: {group.protocol || "—"} · Members:{" "}
                         {group.members.length}
                       </div>
-                      {group.lag[topic] &&
-                        Object.keys(group.lag[topic]).length > 0 && (
-                          <table className="kafka-lag-table">
-                            <thead>
-                              <tr>
-                                <th>Partition</th>
-                                <th>Lag</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {Object.entries(group.lag[topic])
-                                .sort(([a], [b]) => Number(a) - Number(b))
-                                .map(([partition, lag]) => (
-                                  <tr key={partition}>
-                                    <td>{partition}</td>
-                                    <td
-                                      className={
-                                        lag > 1000
-                                          ? "lag-high"
-                                          : lag > 100
-                                            ? "lag-medium"
-                                            : "lag-low"
-                                      }
-                                    >
-                                      {lag.toLocaleString()}
-                                    </td>
+                      {(() => {
+                        const assignedPartitions = group.members.flatMap((member) =>
+                          member.assignments
+                            .filter((assignment) => assignment.topic === topic)
+                            .flatMap((assignment) => assignment.partitions),
+                        );
+                        const partitions = Array.from(
+                          new Set([
+                            ...assignedPartitions.map(String),
+                            ...Object.keys(group.offsets[topic] ?? {}),
+                            ...Object.keys(group.lag[topic] ?? {}),
+                          ]),
+                        ).sort((a, b) => Number(a) - Number(b));
+                        return (
+                          <>
+                            {group.offsetError && (
+                              <div className="muted">
+                                Could not fetch committed offsets: {group.offsetError}
+                              </div>
+                            )}
+                            {group.lagErrors[topic] && (
+                              <div className="muted">
+                                Could not fetch high watermarks: {group.lagErrors[topic]}
+                              </div>
+                            )}
+                            {!group.offsetError &&
+                              assignedPartitions.some(
+                                (partition) =>
+                                  group.offsets[topic]?.[String(partition)] === undefined,
+                              ) && (
+                                <div className="muted">
+                                  No committed offset for one or more assigned partitions.
+                                </div>
+                              )}
+                            {partitions.length > 0 && (
+                              <table className="kafka-lag-table">
+                                <thead>
+                                  <tr>
+                                    <th>Partition</th>
+                                    <th>Offset</th>
+                                    <th>Lag</th>
                                   </tr>
-                                ))}
-                            </tbody>
-                          </table>
-                        )}
+                                </thead>
+                                <tbody>
+                                  {partitions.map((partition) => {
+                                    const offset = group.offsets[topic]?.[partition];
+                                    const lag = group.lag[topic]?.[partition];
+                                    return (
+                                      <tr key={partition}>
+                                        <td>{partition}</td>
+                                        <td>{offset ?? "—"}</td>
+                                        <td
+                                          className={
+                                            typeof lag === "number" && lag > 1000
+                                              ? "lag-high"
+                                              : typeof lag === "number" && lag > 100
+                                                ? "lag-medium"
+                                                : "lag-low"
+                                          }
+                                        >
+                                          {typeof lag === "number"
+                                            ? lag.toLocaleString()
+                                            : "—"}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
                   </div>
                 ))}
@@ -1257,6 +1303,13 @@ function KafkaTopicDetailDialog({
 
         <div className="modal-footer">
           <span className="spacer" />
+          <button
+            className="btn"
+            onClick={onRefresh}
+            disabled={loadingPartitions || loadingConsumerGroups}
+          >
+            {loadingPartitions || loadingConsumerGroups ? "Refreshing…" : "Refresh"}
+          </button>
           <button className="btn" onClick={onClose}>
             Close
           </button>
@@ -2907,6 +2960,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
           loadingPartitions={loadingPartitions}
           loadingConsumerGroups={loadingConsumerGroups}
           onClose={() => setDetailTopic(null)}
+          onRefresh={() => void openTopicDetail(detailTopic)}
         />
       )}
       {importOpen && (

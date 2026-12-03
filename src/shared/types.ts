@@ -84,6 +84,9 @@ export interface KafkaConsumerGroupInfo {
   state: string
   members: KafkaConsumerGroupMember[]
   lag: Record<string, Record<string, number>>
+  lagErrors: Record<string, string>
+  offsets: Record<string, Record<string, string>>
+  offsetError?: string
 }
 
 export type RedisTopology = 'standalone' | 'cluster' | 'sentinel'
