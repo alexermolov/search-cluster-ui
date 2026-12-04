@@ -818,6 +818,41 @@ export function registerIpcHandlers(
       return filePath
     },
   )
+  ipcMain.handle(
+    IPC.PostmanResponseBodySave,
+    async (
+      _e,
+      defaultName: string,
+      content: string,
+      binary: boolean,
+    ) => {
+      const { canceled, filePath } = await dialog.showSaveDialog({
+        title: 'Save Response Body',
+        defaultPath: defaultName,
+        filters: [{ name: 'All Files', extensions: ['*'] }],
+      })
+      if (canceled || !filePath) return null
+      if (binary) {
+        await fs.writeFile(filePath, Buffer.from(content, 'base64'))
+      } else {
+        await fs.writeFile(filePath, content, 'utf8')
+      }
+      return filePath
+    },
+  )
+  ipcMain.handle(
+    IPC.PostmanCodeSave,
+    async (_e, defaultName: string, content: string) => {
+      const { canceled, filePath } = await dialog.showSaveDialog({
+        title: 'Save Code Snippet',
+        defaultPath: defaultName,
+        filters: [{ name: 'All Files', extensions: ['*'] }],
+      })
+      if (canceled || !filePath) return null
+      await fs.writeFile(filePath, content, 'utf8')
+      return filePath
+    },
+  )
 
   return { kafkaCache }
 }

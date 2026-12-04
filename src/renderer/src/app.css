@@ -4999,6 +4999,114 @@ button.dropdown-item {
     justify-content: center;
 }
 
+/* Request snapshot (response pane "Request" tab) */
+
+.postman-request-snapshot {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 12px;
+}
+
+.postman-request-snapshot h4 {
+    margin: 6px 0 0;
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--text-dim);
+}
+
+.postman-request-snapshot-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.postman-method-badge {
+    flex: none;
+    background: var(--bg-elevated);
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
+.postman-request-snapshot-url {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Response timing (response pane "Response Timing" tab) */
+
+.postman-timing {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    font-size: 12px;
+}
+
+.postman-timing-total {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border-soft);
+    color: var(--text-dim);
+}
+
+.postman-timing-total strong {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
+.postman-timing-note {
+    font-size: 11px;
+}
+
+.postman-timing-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.postman-timing-table td {
+    padding: 5px 0;
+    vertical-align: middle;
+}
+
+.postman-timing-label {
+    width: 140px;
+    color: var(--text-dim);
+    white-space: nowrap;
+}
+
+.postman-timing-bar-cell {
+    padding-right: 12px !important;
+}
+
+.postman-timing-bar {
+    display: block;
+    height: 8px;
+    min-width: 2px;
+    border-radius: 4px;
+    background: var(--accent);
+    opacity: 0.8;
+}
+
+.postman-timing-ms {
+    width: 80px;
+    text-align: right;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* Code tab */
+
+.postman-code-language {
+    width: 180px;
+}
+
 /* Dialogs */
 
 .postman-prompt-modal {

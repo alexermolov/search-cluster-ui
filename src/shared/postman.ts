@@ -112,6 +112,20 @@ export interface HttpHeaderPair {
   value: string
 }
 
+/**
+ * Phase breakdown for the final response, in milliseconds. The phases cover the
+ * last hop (after any redirects); `totalMs` covers the whole exchange
+ * including redirects. Present for freshly sent requests only.
+ */
+export interface HttpResponseTimings {
+  dnsMs: number
+  tcpMs: number
+  tlsMs: number
+  waitingMs: number
+  downloadMs: number
+  totalMs: number
+}
+
 export interface HttpResponseData {
   status: number
   statusText: string
@@ -127,6 +141,8 @@ export interface HttpResponseData {
   durationMs: number
   finalUrl: string
   redirects: number
+  /** Phase timings for the last hop; absent on older persisted responses. */
+  timings?: HttpResponseTimings
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1328,6 +1344,56 @@ function parseContainerSettings(raw: unknown): HttpRequestSettings | undefined {
   }
 }
 
+/**
+ * Parse the settings block we write to requests, but only when it actually
+ * carries a value. Returns `undefined` for an empty/absent object so callers can
+ * fall back to Postman's standard `timeout`/`protocolProfileBehavior` fields.
+ */
+function parseStoredSettings(raw: unknown): HttpRequestSettings | undefined {
+  if (!isObject(raw)) return undefined
+  if (raw.timeoutMs === undefined && raw.verifyTls === undefined) {
+    return undefined
+  }
+  const timeoutMs = Number(raw.timeoutMs)
+  return {
+    verifyTls: raw.verifyTls !== false,
+    timeoutMs:
+      Number.isFinite(timeoutMs) && timeoutMs > 0
+        ? timeoutMs
+        : DEFAULT_HTTP_TIMEOUT_MS,
+  }
+}
+
+/**
+ * Resolve a request's TLS/timeout settings from both our own export extension
+ * (`settings`) and the fields real Postman reads/writes (`timeout` and
+ * `protocolProfileBehavior.strictSSL`). Returns whether the request pins any
+ * value itself, which decides whether it inherits from its container.
+ */
+function parseRequestSettings(raw: Record<string, unknown>): {
+  settings: HttpRequestSettings
+  explicit: boolean
+} {
+  const stored = parseStoredSettings(raw.settings)
+  const timeout = Number(raw.timeout)
+  const hasTimeout = Number.isFinite(timeout) && timeout > 0
+  const behavior = isObject(raw.protocolProfileBehavior)
+    ? raw.protocolProfileBehavior
+    : null
+  const strictSsl =
+    behavior && typeof behavior.strictSSL === 'boolean'
+      ? behavior.strictSSL
+      : undefined
+  return {
+    explicit: stored !== undefined || hasTimeout || strictSsl !== undefined,
+    settings: {
+      verifyTls: stored?.verifyTls ?? strictSsl ?? true,
+      timeoutMs:
+        stored?.timeoutMs ?? (hasTimeout ? timeout : DEFAULT_HTTP_TIMEOUT_MS),
+    },
+  }
+}
+
 function parseEventScripts(rawEvents: unknown): {
   preRequestScript?: string
   postResponseScript?: string
@@ -1364,6 +1430,13 @@ function parseRequest(raw: unknown): HttpRequestDef | null {
   if (!isObject(raw)) return null
 
   const { url, params } = parseRequestUrl(raw.url)
+  const settings = parseRequestSettings(raw)
+  const inheritSettings =
+    raw.inheritSettings === true
+      ? true
+      : raw.inheritSettings === false
+        ? false
+        : !settings.explicit
   return {
     method: asString(raw.method, 'GET').toUpperCase() || 'GET',
     url,
@@ -1371,13 +1444,8 @@ function parseRequest(raw: unknown): HttpRequestDef | null {
     headers: parseKeyValueArray(raw.header),
     body: parseRequestBody(raw.body),
     auth: parseRequestAuth(raw.auth),
-    inheritSettings:
-      raw.inheritSettings === true ||
-      (raw.inheritSettings === undefined && raw.settings === undefined),
-    settings: parseContainerSettings(raw.settings) ?? {
-      verifyTls: true,
-      timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
-    },
+    inheritSettings,
+    settings: settings.settings,
   }
 }
 
@@ -1527,6 +1595,20 @@ function exportAuth(auth: HttpAuth): Record<string, unknown> {
 
 function exportRequest(request: HttpRequestDef): Record<string, unknown> {
   const body = exportBody(request.body)
+  const settings = request.settings
+  // Requests that inherit their parent's TLS/timeout must not pin values, so
+  // the standard Postman fields are omitted and inheritance is preserved.
+  const settingsFields =
+    request.inheritSettings === true
+      ? { inheritSettings: true }
+      : {
+          settings,
+          inheritSettings: false,
+          timeout: settings?.timeoutMs,
+          protocolProfileBehavior: {
+            strictSSL: settings?.verifyTls !== false,
+          },
+        }
   return {
     method: request.method,
     header: request.headers.map(exportKeyValue),
@@ -1535,8 +1617,7 @@ function exportRequest(request: HttpRequestDef): Record<string, unknown> {
       query: request.params.map(exportKeyValue),
     },
     ...(body ? { body } : {}),
-    settings: request.settings,
-    inheritSettings: request.inheritSettings === true,
+    ...settingsFields,
     ...(request.auth.mode === 'inherit'
       ? {}
       : { auth: exportAuth(request.auth) }),

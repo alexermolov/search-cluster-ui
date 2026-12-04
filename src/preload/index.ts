@@ -187,6 +187,10 @@ const api: ElectronApi = {
   copyText: (text) => ipcRenderer.invoke(IPC.PostmanCopyText, text),
   savePostmanCurl: (defaultName, content) =>
     ipcRenderer.invoke(IPC.PostmanCurlSave, defaultName, content),
+  savePostmanResponseBody: (defaultName, content, binary) =>
+    ipcRenderer.invoke(IPC.PostmanResponseBodySave, defaultName, content, binary),
+  savePostmanCode: (defaultName, content) =>
+    ipcRenderer.invoke(IPC.PostmanCodeSave, defaultName, content),
 }
 
 contextBridge.exposeInMainWorld('api', api)

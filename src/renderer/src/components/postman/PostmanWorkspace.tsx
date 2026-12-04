@@ -33,6 +33,11 @@ import {
   resolveRequestVariables,
 } from "../../../../shared/postman";
 import { toCurl, type CurlFormat } from "../../../../shared/curl";
+import {
+  codeLanguageOption,
+  generateCode,
+  type CodeLanguage,
+} from "../../../../shared/codegen";
 import { api, errorMessage } from "../../api";
 import { addToast } from "../../toasts";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -423,6 +428,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const [selected, setSelected] = useState<PendingRequestRef | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [response, setResponse] = useState<HttpResponseData | null>(null);
+  const [sentRequest, setSentRequest] = useState<HttpRequestDef | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const [testSummary, setTestSummary] = useState<{
     text: string;
@@ -720,6 +726,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     cancelSend();
     setSelected(null);
     setResponse(null);
+    setSentRequest(null);
     setSendError(null);
     setTestSummary(null);
     setScriptTests([]);
@@ -732,6 +739,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     setActiveCollectionId(collectionId);
     setSelected({ collectionId, requestId });
     setResponse(null);
+    setSentRequest(null);
     setSendError(null);
     setTestSummary(null);
     setScriptTests([]);
@@ -1202,6 +1210,54 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     }
   }
 
+  async function copyCode(language: CodeLanguage): Promise<void> {
+    if (selectedItem === null) return;
+    try {
+      const request = requestWithContainerSettings(
+        selectedItem.request,
+        selectedCollection,
+        selectedFolderPath,
+      );
+      const resolved = resolveRequestVariables(
+        request,
+        variableScope,
+        { dynamic: false },
+      );
+      await api.copyText(generateCode(resolved.request, language));
+      addToast(
+        `${codeLanguageOption(language).label} snippet copied to clipboard${unresolvedNote(resolved.unresolved)}`,
+      );
+    } catch (error) {
+      addToast(errorMessage(error), "error");
+    }
+  }
+
+  async function saveCode(language: CodeLanguage): Promise<void> {
+    if (selectedItem === null) return;
+    try {
+      const request = requestWithContainerSettings(
+        selectedItem.request,
+        selectedCollection,
+        selectedFolderPath,
+      );
+      const resolved = resolveRequestVariables(
+        request,
+        variableScope,
+        { dynamic: false },
+      );
+      const filePath = await api.savePostmanCode(
+        `${safeFileName(selectedItem.name)}${codeLanguageOption(language).extension}`,
+        generateCode(resolved.request, language),
+      );
+      if (filePath)
+        addToast(
+          `Code snippet saved to ${filePath}${unresolvedNote(resolved.unresolved)}`,
+        );
+    } catch (error) {
+      addToast(errorMessage(error), "error");
+    }
+  }
+
   /**************************************************************************
    * Sending
    **************************************************************************/
@@ -1216,6 +1272,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     setSending(true);
     setSendError(null);
     setResponse(null);
+    setSentRequest(null);
     setTestSummary(null);
     setScriptTests([]);
     setConsoleOutput([]);
@@ -1330,6 +1387,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
       const result = await api.sendPostmanRequest(requestWithCookies, sendId);
       if (activeSendId.current !== sendId) return;
       if (selectedRef.current?.requestId !== selection.requestId) return;
+      setSentRequest(requestWithCookies);
       setResponse(result);
       const nextCookies = parseSetCookieHeaders(
         result.headers,
@@ -1687,6 +1745,8 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
                 onImportCurl={() => setCurlOpen(true)}
                 onCopyCurl={(format) => void copyCurl(format)}
                 onSaveCurl={(format) => void saveCurl(format)}
+                onCopyCode={(language) => void copyCode(language)}
+                onSaveCode={(language) => void saveCode(language)}
               />
               <ResizeHandle
                 orientation="horizontal"
@@ -1696,6 +1756,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
               />
               <ResponsePanel
                 response={response}
+                request={sentRequest}
                 error={sendError}
                 sending={sending}
                 testSummary={testSummary}

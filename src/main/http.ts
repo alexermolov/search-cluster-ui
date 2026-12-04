@@ -1,5 +1,6 @@
 import http from 'node:http'
 import https from 'node:https'
+import dns from 'node:dns'
 import zlib from 'node:zlib'
 import { URL } from 'node:url'
 import {
@@ -7,11 +8,27 @@ import {
   type HttpRequestDef,
   type HttpResponseData,
   type HttpHeaderPair,
+  type HttpResponseTimings,
   type PreparedHttpRequest,
 } from '../shared/postman'
 
 const MAX_RESPONSE_BYTES = 20 * 1024 * 1024
 const MAX_REDIRECTS = 10
+
+/** Monotonic milliseconds for phase measurements. */
+function now(): number {
+  return performance.now()
+}
+
+/** Absolute marks captured while a single request hop is in flight. */
+interface TimingMarks {
+  start: number
+  dnsEnd: number | null
+  connectEnd: number | null
+  tlsEnd: number | null
+  firstByte: number | null
+  end: number
+}
 
 interface RawResponse {
   status: number
@@ -21,6 +38,7 @@ interface RawResponse {
   truncated: boolean
   finalUrl: string
   redirects: number
+  marks: TimingMarks
 }
 
 interface EncodedBody {
@@ -177,6 +195,15 @@ function requestOnce(
     let settled = false
     let timer: ReturnType<typeof setTimeout> | null = null
 
+    const marks: TimingMarks = {
+      start: now(),
+      dnsEnd: null,
+      connectEnd: null,
+      tlsEnd: null,
+      firstByte: null,
+      end: now(),
+    }
+
     const finish = (value: RawResponse) => {
       if (settled) return
       settled = true
@@ -205,8 +232,21 @@ function requestOnce(
           method,
           headers: requestHeaders,
           rejectUnauthorized: verifyTls,
+          lookup: (hostname, options, callback) => {
+            dns.lookup(hostname, options, (error, address, family) => {
+              marks.dnsEnd = now()
+              ;(
+                callback as (
+                  err: NodeJS.ErrnoException | null,
+                  address: string,
+                  family: number,
+                ) => void
+              )(error, address as string, family)
+            })
+          },
         },
         (response) => {
+          marks.firstByte = now()
           const chunks: Buffer[] = []
           let received = 0
           let truncated = false
@@ -234,6 +274,7 @@ function requestOnce(
               truncated,
               finalUrl: target.toString(),
               redirects: 0,
+              marks: { ...marks, end: now() },
             })
           }
 
@@ -260,6 +301,18 @@ function requestOnce(
     }
 
     request.on('error', (error) => fail(error))
+    request.on('socket', (socket) => {
+      if (socket.connecting) {
+        socket.once('connect', () => {
+          marks.connectEnd = now()
+        })
+      } else {
+        marks.connectEnd = now()
+      }
+      socket.once('secureConnect', () => {
+        marks.tlsEnd = now()
+      })
+    })
     timer = setTimeout(() => {
       request.destroy(new Error(`Request timed out after ${timeoutMs} ms`))
     }, timeoutMs)
@@ -391,6 +444,28 @@ export async function sendHttpRequest(
   }
 }
 
+function computeTimings(
+  marks: TimingMarks,
+  totalMs: number,
+): HttpResponseTimings {
+  const start = marks.start
+  const dnsEnd = marks.dnsEnd ?? start
+  const connectEnd = marks.connectEnd ?? dnsEnd
+  const tlsEnd = marks.tlsEnd ?? connectEnd
+  const firstByte = marks.firstByte ?? tlsEnd
+  const end = marks.end
+  const clamp = (value: number) =>
+    Number.isFinite(value) && value > 0 ? value : 0
+  return {
+    dnsMs: clamp(dnsEnd - start),
+    tcpMs: clamp(connectEnd - dnsEnd),
+    tlsMs: clamp(tlsEnd - connectEnd),
+    waitingMs: clamp(firstByte - tlsEnd),
+    downloadMs: clamp(end - firstByte),
+    totalMs,
+  }
+}
+
 function finalize(
   response: RawResponse,
   redirects: number,
@@ -421,6 +496,7 @@ function finalize(
     durationMs: Date.now() - started,
     finalUrl: response.finalUrl,
     redirects,
+    timings: computeTimings(response.marks, Date.now() - started),
   }
 }
 

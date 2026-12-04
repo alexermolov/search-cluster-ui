@@ -16,6 +16,11 @@ import {
   splitUrlQuery,
 } from "../../../../shared/postman";
 import { toCurl, type CurlFormat } from "../../../../shared/curl";
+import {
+  CODE_LANGUAGES,
+  generateCode,
+  type CodeLanguage,
+} from "../../../../shared/codegen";
 import { JsonEditor } from "../JsonEditor";
 import { KeyValueEditor } from "./KeyValueEditor";
 import { RequestScriptEditor } from "./RequestScriptEditor";
@@ -28,7 +33,8 @@ type EditorTab =
   | "auth"
   | "pre-request"
   | "post-response"
-  | "curl";
+  | "curl"
+  | "code";
 
 interface Props {
   request: HttpRequestDef;
@@ -43,6 +49,8 @@ interface Props {
   onImportCurl: () => void;
   onCopyCurl: (format: CurlFormat) => void;
   onSaveCurl: (format: CurlFormat) => void;
+  onCopyCode: (language: CodeLanguage) => void;
+  onSaveCode: (language: CodeLanguage) => void;
 }
 
 function defaultBodyFor(mode: HttpBody["mode"], current: HttpBody): HttpBody {
@@ -156,6 +164,17 @@ function safeCurl(request: HttpRequestDef, format: CurlFormat): string {
   }
 }
 
+/** Render a code snippet without letting a malformed body crash the editor. */
+function safeCode(request: HttpRequestDef, language: CodeLanguage): string {
+  try {
+    return generateCode(request, language);
+  } catch (error) {
+    return `// Unable to generate code: ${
+      error instanceof Error ? error.message : String(error)
+    }`;
+  }
+}
+
 export function RequestEditor({
   request,
   variables,
@@ -168,6 +187,8 @@ export function RequestEditor({
   onImportCurl,
   onCopyCurl,
   onSaveCurl,
+  onCopyCode,
+  onSaveCode,
 }: Props) {
   const [tab, setTab] = useState<EditorTab>("params");
   const [urlDraft, setUrlDraft] = useState(() => buildUrl(request));
@@ -176,6 +197,8 @@ export function RequestEditor({
     if (!urlFocused) setUrlDraft(buildUrl(request));
   }, [request, urlFocused]);
   const [curlFormat, setCurlFormat] = useState<CurlFormat>("windows");
+  const [codeLanguage, setCodeLanguage] =
+    useState<CodeLanguage>("javascript-fetch");
   const requestSettings = request.settings ?? {
     verifyTls: true,
     timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
@@ -199,6 +222,7 @@ export function RequestEditor({
     dynamic: false,
   });
   const curl = safeCurl(preview.request, curlFormat);
+  const code = safeCode(preview.request, codeLanguage);
   const hasUrl = request.url.trim() !== "";
   const urlPreviewResolution = hasUrl ? preview : null;
   const urlPreview = hasUrl ? buildUrl(preview.request) : "";
@@ -216,6 +240,7 @@ export function RequestEditor({
     { id: "auth", label: authMode === "none" ? "Auth" : `Auth · ${authMode}` },
     { id: "pre-request", label: "Pre-request" },
     { id: "post-response", label: "Post-response" },
+    { id: "code", label: "Code" },
     { id: "curl", label: "cURL" },
   ];
 
@@ -698,6 +723,51 @@ export function RequestEditor({
                   : ` — currently ${describeAuth(inheritedAuth)}.`}
               </div>
             )}
+          </div>
+        )}
+
+        {tab === "code" && (
+          <div className="postman-curl-editor">
+            <div className="postman-body-toolbar">
+              <select
+                className="input postman-code-language"
+                aria-label="Code language"
+                value={codeLanguage}
+                onChange={(event) =>
+                  setCodeLanguage(event.target.value as CodeLanguage)
+                }
+              >
+                {CODE_LANGUAGES.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <span className="muted">
+                Generated from the current request
+              </span>
+              <span className="spacer" />
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onCopyCode(codeLanguage)}
+              >
+                Copy
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onSaveCode(codeLanguage)}
+              >
+                Save to file…
+              </button>
+            </div>
+            <textarea
+              className="input mono postman-curl-output"
+              readOnly
+              spellCheck={false}
+              value={code}
+            />
           </div>
         )}
 

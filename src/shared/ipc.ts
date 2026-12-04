@@ -147,6 +147,8 @@ export const IPC = {
   PostmanRequestSend: 'postman:request-send',
   PostmanCopyText: 'postman:copy-text',
   PostmanCurlSave: 'postman:curl-save',
+  PostmanResponseBodySave: 'postman:response-body-save',
+  PostmanCodeSave: 'postman:code-save',
 } as const
 
 /** Payload shape for creating or updating a connection. */
@@ -511,6 +513,14 @@ export interface ElectronApi {
   copyText(text: string): Promise<void>
   /** Save a generated cURL command to a text file chosen by the user. */
   savePostmanCurl(defaultName: string, content: string): Promise<string | null>
+  /** Save a response body (text or base64-encoded binary) to a file. */
+  savePostmanResponseBody(
+    defaultName: string,
+    content: string,
+    binary: boolean,
+  ): Promise<string | null>
+  /** Save a generated code snippet to a file chosen by the user. */
+  savePostmanCode(defaultName: string, content: string): Promise<string | null>
 }
 
 declare global {
