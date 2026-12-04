@@ -59,6 +59,7 @@ import {
   cloneCollectionWithNewIds,
   exportPostmanCollection,
   parsePostmanCollection,
+  type HttpKeyValue,
   type HttpRequestDef,
   type PostmanCollection,
 } from '../shared/postman'
@@ -731,6 +732,11 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC.PostmanCollectionDelete, (_e, id: string) => {
     postmanStore.delete(id)
   })
+  ipcMain.handle(IPC.PostmanGlobalsGet, () => postmanStore.getGlobals())
+  ipcMain.handle(
+    IPC.PostmanGlobalsSave,
+    (_e, variables: HttpKeyValue[]) => postmanStore.saveGlobals(variables),
+  )
   ipcMain.handle(IPC.PostmanCollectionsImport, async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog({
       title: 'Import Postman Collection',

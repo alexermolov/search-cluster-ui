@@ -183,6 +183,429 @@ export function createPostmanCollection(name: string): PostmanCollection {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Variables                                                                   */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Variables available while expanding `{{name}}` placeholders. Collection
+ * variables take precedence over global ones, matching Postman.
+ */
+export interface PostmanVariableScope {
+  /** Application-wide variables shared by every collection. */
+  globals?: HttpKeyValue[]
+  /** Variables defined on the collection that owns the request. */
+  collection?: HttpKeyValue[]
+}
+
+export interface ResolveVariablesOptions {
+  /**
+   * Expand Postman dynamic variables such as `{{$guid}}` and `{{$timestamp}}`.
+   * Keep this off for previews and cURL export so repeated renders are stable.
+   */
+  dynamic?: boolean
+}
+
+export interface ResolvedText {
+  text: string
+  /** Names of static variables that had no value, in order of appearance. */
+  unresolved: string[]
+}
+
+export interface ResolvedHttpRequest {
+  request: HttpRequestDef
+  unresolved: string[]
+}
+
+/** Dynamic variables supported by {@link resolveVariables}. */
+export const DYNAMIC_VARIABLES = [
+  '$guid',
+  '$randomUUID',
+  '$timestamp',
+  '$isoTimestamp',
+  '$randomInt',
+  '$randomAlphaNumeric',
+  '$randomBoolean',
+  '$randomEmail',
+  '$randomFirstName',
+  '$randomLastName',
+  '$randomFullName',
+  '$randomUserName',
+  '$randomPassword',
+  '$randomCity',
+  '$randomCountry',
+  '$randomStreetAddress',
+  '$randomZipCode',
+  '$randomPhoneNumber',
+  '$randomWord',
+  '$randomWords',
+  '$randomJobTitle',
+  '$randomColor',
+  '$randomHexColor',
+  '$randomIP',
+  '$randomIPV6',
+  '$randomUserAgent',
+  '$randomCurrencyCode',
+  '$randomCurrencyName',
+  '$randomPrice',
+  '$randomProductName',
+  '$randomProductAdjective',
+  '$randomProductMaterial',
+  '$randomBankAccount',
+  '$randomCreditCardMask',
+  '$randomDatePast',
+  '$randomDateFuture',
+  '$randomDateRecent',
+  '$randomMonth',
+  '$randomAbbreviation',
+] as const
+
+const DYNAMIC_VARIABLE_SET: ReadonlySet<string> = new Set(DYNAMIC_VARIABLES)
+
+/** `{{name}}` with optional inner whitespace; names cannot contain braces. */
+const VARIABLE_PATTERN = /\{\{\s*([^{}]+?)\s*\}\}/g
+const MAX_VARIABLE_DEPTH = 10
+
+const FIRST_NAMES = [
+  'Alex',
+  'Jordan',
+  'Taylor',
+  'Morgan',
+  'Casey',
+  'Riley',
+  'Jamie',
+  'Avery',
+  'Parker',
+  'Quinn',
+]
+const LAST_NAMES = [
+  'Smith',
+  'Johnson',
+  'Lee',
+  'Brown',
+  'Garcia',
+  'Miller',
+  'Davis',
+  'Wilson',
+  'Moore',
+  'Clark',
+]
+const CITIES = ['Berlin', 'Paris', 'Tokyo', 'Austin', 'Toronto', 'Lisbon', 'Oslo']
+const COUNTRIES = ['Germany', 'France', 'Japan', 'USA', 'Canada', 'Portugal', 'Norway']
+const WORDS = [
+  'alpha',
+  'bravo',
+  'charlie',
+  'delta',
+  'echo',
+  'foxtrot',
+  'golf',
+  'hotel',
+  'india',
+]
+const COLORS = ['red', 'green', 'blue', 'yellow', 'purple', 'orange', 'teal']
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+]
+const JOB_TITLES = [
+  'Software Engineer',
+  'Product Manager',
+  'Designer',
+  'Data Analyst',
+  'Technical Writer',
+]
+const PRODUCT_ADJECTIVES = ['Small', 'Ergonomic', 'Rustic', 'Sleek', 'Handcrafted']
+const PRODUCT_MATERIALS = ['Steel', 'Wood', 'Cotton', 'Plastic', 'Granite']
+const PRODUCT_NAMES = ['Chair', 'Table', 'Lamp', 'Keyboard', 'Bottle']
+const USER_AGENTS = [
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+  'Mozilla/5.0 (X11; Linux x86_64; rv:121.0) Gecko/20100101 Firefox/121.0',
+]
+const CURRENCY_CODES = ['USD', 'EUR', 'GBP', 'JPY', 'CHF']
+const CURRENCY_NAMES = ['US Dollar', 'Euro', 'Pound Sterling', 'Yen', 'Swiss Franc']
+const ABBREVIATIONS = ['ABC', 'XYZ', 'API', 'HTTP', 'JSON']
+
+function randomInt(min: number, max: number): number {
+  return Math.floor(Math.random() * (max - min + 1)) + min
+}
+
+function randomItem<T>(items: readonly T[]): T {
+  return items[randomInt(0, items.length - 1)]
+}
+
+function randomHex(length: number): string {
+  let out = ''
+  for (let index = 0; index < length; index += 1) {
+    out += randomInt(0, 15).toString(16)
+  }
+  return out
+}
+
+function randomGuid(): string {
+  const hex = randomHex(32)
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `4${hex.slice(13, 16)}`,
+    `${'89ab'[randomInt(0, 3)]}${hex.slice(17, 20)}`,
+    hex.slice(20, 32),
+  ].join('-')
+}
+
+function randomDateWithin(fromMs: number, toMs: number): string {
+  return new Date(fromMs + Math.random() * (toMs - fromMs)).toISOString()
+}
+
+/** Return a fresh value for a dynamic variable, or `null` when unknown. */
+function generateDynamicVariable(name: string): string | null {
+  const now = Date.now()
+  switch (name) {
+    case '$guid':
+    case '$randomUUID':
+      return randomGuid()
+    case '$timestamp':
+      return String(Math.floor(now / 1000))
+    case '$isoTimestamp':
+      return new Date(now).toISOString()
+    case '$randomInt':
+      return String(randomInt(0, 1000))
+    case '$randomAlphaNumeric':
+      return 'abcdefghijklmnopqrstuvwxyz0123456789'[randomInt(0, 35)]
+    case '$randomBoolean':
+      return Math.random() < 0.5 ? 'true' : 'false'
+    case '$randomEmail':
+      return `${randomItem(FIRST_NAMES).toLowerCase()}.${randomItem(LAST_NAMES).toLowerCase()}${randomInt(1, 99)}@example.com`
+    case '$randomFirstName':
+      return randomItem(FIRST_NAMES)
+    case '$randomLastName':
+      return randomItem(LAST_NAMES)
+    case '$randomFullName':
+      return `${randomItem(FIRST_NAMES)} ${randomItem(LAST_NAMES)}`
+    case '$randomUserName':
+      return `${randomItem(FIRST_NAMES).toLowerCase()}${randomInt(1, 999)}`
+    case '$randomPassword':
+      return randomHex(16)
+    case '$randomCity':
+      return randomItem(CITIES)
+    case '$randomCountry':
+      return randomItem(COUNTRIES)
+    case '$randomStreetAddress':
+      return `${randomInt(1, 9999)} ${randomItem(LAST_NAMES)} Street`
+    case '$randomZipCode':
+      return String(randomInt(10000, 99999))
+    case '$randomPhoneNumber':
+      return `+1${randomInt(200, 999)}${randomInt(100, 999)}${randomInt(1000, 9999)}`
+    case '$randomWord':
+      return randomItem(WORDS)
+    case '$randomWords':
+      return `${randomItem(WORDS)} ${randomItem(WORDS)} ${randomItem(WORDS)}`
+    case '$randomJobTitle':
+      return randomItem(JOB_TITLES)
+    case '$randomColor':
+      return randomItem(COLORS)
+    case '$randomHexColor':
+      return `#${randomHex(6)}`
+    case '$randomIP':
+      return `${randomInt(1, 255)}.${randomInt(0, 255)}.${randomInt(0, 255)}.${randomInt(1, 254)}`
+    case '$randomIPV6':
+      return Array.from({ length: 8 }, () => randomHex(4)).join(':')
+    case '$randomUserAgent':
+      return randomItem(USER_AGENTS)
+    case '$randomCurrencyCode':
+      return randomItem(CURRENCY_CODES)
+    case '$randomCurrencyName':
+      return randomItem(CURRENCY_NAMES)
+    case '$randomPrice':
+      return `${randomInt(1, 999)}.${String(randomInt(0, 99)).padStart(2, '0')}`
+    case '$randomProductName':
+      return `${randomItem(PRODUCT_ADJECTIVES)} ${randomItem(PRODUCT_NAMES)}`
+    case '$randomProductAdjective':
+      return randomItem(PRODUCT_ADJECTIVES)
+    case '$randomProductMaterial':
+      return randomItem(PRODUCT_MATERIALS)
+    case '$randomBankAccount':
+      return String(randomInt(10000000, 99999999))
+    case '$randomCreditCardMask':
+      return `****${randomInt(1000, 9999)}`
+    case '$randomDatePast':
+      return randomDateWithin(now - 365 * 86_400_000, now)
+    case '$randomDateFuture':
+      return randomDateWithin(now, now + 365 * 86_400_000)
+    case '$randomDateRecent':
+      return randomDateWithin(now - 86_400_000, now)
+    case '$randomMonth':
+      return randomItem(MONTHS)
+    case '$randomAbbreviation':
+      return randomItem(ABBREVIATIONS)
+    default:
+      return null
+  }
+}
+
+function buildVariableMap(scope: PostmanVariableScope): Map<string, string> {
+  const map = new Map<string, string>()
+  const add = (items: HttpKeyValue[] | undefined): void => {
+    for (const item of items ?? []) {
+      const key = item.key.trim()
+      if (!item.enabled || key === '') continue
+      map.set(key, item.value)
+    }
+  }
+  // Later entries win: collection variables override global ones.
+  add(scope.globals)
+  add(scope.collection)
+  return map
+}
+
+function expandTemplate(
+  template: string,
+  map: Map<string, string>,
+  expandDynamic: boolean,
+  unresolved: Set<string>,
+  stack: Set<string>,
+): string {
+  return template.replace(
+    VARIABLE_PATTERN,
+    (match: string, captured: string): string => {
+      const name = captured.trim()
+      if (name === '') return match
+      if (DYNAMIC_VARIABLE_SET.has(name)) {
+        if (!expandDynamic) return match
+        return generateDynamicVariable(name) ?? match
+      }
+      const raw = map.get(name)
+      if (raw === undefined) {
+        unresolved.add(name)
+        return match
+      }
+      // Guard against self-references and long variable chains.
+      if (stack.has(name) || stack.size >= MAX_VARIABLE_DEPTH) return raw
+      stack.add(name)
+      const expanded = expandTemplate(raw, map, expandDynamic, unresolved, stack)
+      stack.delete(name)
+      return expanded
+    },
+  )
+}
+
+/**
+ * Expand `{{name}}` placeholders in a string using Postman variable syntax.
+ * Resolved values are expanded recursively; unknown variables are left as-is
+ * and reported in `unresolved`.
+ */
+export function resolveVariables(
+  template: string,
+  scope: PostmanVariableScope,
+  options: ResolveVariablesOptions = {},
+): ResolvedText {
+  if (!template.includes('{{')) return { text: template, unresolved: [] }
+  const unresolved = new Set<string>()
+  const text = expandTemplate(
+    template,
+    buildVariableMap(scope),
+    options.dynamic === true,
+    unresolved,
+    new Set<string>(),
+  )
+  return { text, unresolved: [...unresolved] }
+}
+
+/** Expand variables in every string field of a request definition. */
+export function resolveRequestVariables(
+  request: HttpRequestDef,
+  scope: PostmanVariableScope,
+  options: ResolveVariablesOptions = {},
+): ResolvedHttpRequest {
+  const unresolved = new Set<string>()
+  const resolve = (value: string): string => {
+    const result = resolveVariables(value, scope, options)
+    for (const name of result.unresolved) unresolved.add(name)
+    return result.text
+  }
+  const resolveItems = (items: HttpKeyValue[]): HttpKeyValue[] =>
+    items.map((item) => ({
+      ...item,
+      key: resolve(item.key),
+      value: resolve(item.value),
+    }))
+
+  const body = request.body
+  let resolvedBody: HttpBody
+  switch (body.mode) {
+    case 'none':
+      resolvedBody = body
+      break
+    case 'raw':
+      resolvedBody = { ...body, content: resolve(body.content) }
+      break
+    case 'urlencoded':
+    case 'formdata':
+      resolvedBody = { ...body, items: resolveItems(body.items) }
+      break
+    case 'graphql':
+      resolvedBody = {
+        ...body,
+        query: resolve(body.query),
+        variables: resolve(body.variables),
+      }
+      break
+  }
+
+  const auth = request.auth
+  let resolvedAuth: HttpAuth
+  switch (auth.mode) {
+    case 'none':
+      resolvedAuth = auth
+      break
+    case 'bearer':
+      resolvedAuth = { ...auth, token: resolve(auth.token) }
+      break
+    case 'basic':
+      resolvedAuth = {
+        ...auth,
+        username: resolve(auth.username),
+        password: resolve(auth.password),
+      }
+      break
+    case 'apikey':
+      resolvedAuth = {
+        ...auth,
+        key: resolve(auth.key),
+        value: resolve(auth.value),
+      }
+      break
+  }
+
+  return {
+    request: {
+      ...request,
+      url: resolve(request.url),
+      params: resolveItems(request.params),
+      headers: resolveItems(request.headers),
+      body: resolvedBody,
+      auth: resolvedAuth,
+    },
+    unresolved: [...unresolved],
+  }
+}
+
+/** Render unresolved variable names as `{{name}}` for user-facing messages. */
+export function formatUnresolvedVariables(names: string[]): string {
+  return names.map((name) => `{{${name}}}`).join(', ')
+}
+
+/* -------------------------------------------------------------------------- */
 /* Collection tree helpers                                                     */
 /* -------------------------------------------------------------------------- */
 
@@ -330,6 +753,10 @@ function encodeQueryPart(value: string): string {
     .replace(/%7D%7D/gi, '}}')
 }
 
+function encodeFormPart(value: string): string {
+  return encodeQueryPart(value).replace(/%20/g, '+')
+}
+
 export function splitUrlQuery(url: string): { base: string; query: string } {
   const index = url.indexOf('?')
   if (index < 0) return { base: url, query: '' }
@@ -473,7 +900,7 @@ export function buildRequestBody(request: HttpRequestDef): PreparedBody {
         .filter((item) => item.enabled && item.key.trim())
         .map(
           (item) =>
-            `${encodeQueryPart(item.key.trim())}=${encodeQueryPart(item.value)}`,
+            `${encodeFormPart(item.key.trim())}=${encodeFormPart(item.value)}`,
         )
       return pairs.length > 0
         ? { kind: 'text', text: pairs.join('&') }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type {
   CollectionNode,
+  HttpKeyValue,
   HttpRequestDef,
   HttpResponseData,
   PendingRequestRef,
@@ -12,12 +13,14 @@ import {
   findRequestInCollections,
   findRequestItem,
   flattenRequests,
+  formatUnresolvedVariables,
   insertNode,
   makeFolder,
   makeRequestItem,
   mapRequestItem,
   removeNode,
   renameNode,
+  resolveRequestVariables,
 } from "../../../../shared/postman";
 import { toCurl, type CurlFormat } from "../../../../shared/curl";
 import { api, errorMessage } from "../../api";
@@ -28,6 +31,7 @@ import { CurlDialog } from "./CurlDialog";
 import { PromptDialog } from "./PromptDialog";
 import { RequestEditor } from "./RequestEditor";
 import { ResponsePanel } from "./ResponsePanel";
+import { VariablesDialog } from "./VariablesDialog";
 
 const LAST_SELECTION_KEY = "postman.lastSelection";
 const SAVE_DEBOUNCE_MS = 500;
@@ -103,6 +107,12 @@ function safeFileName(name: string): string {
   return cleaned === "" ? "request" : cleaned;
 }
 
+/** Append a note about variables that stayed unexpanded in an exported cURL. */
+function unresolvedNote(unresolved: string[]): string {
+  if (unresolved.length === 0) return "";
+  return ` (unresolved: ${formatUnresolvedVariables(unresolved)})`;
+}
+
 export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const [collections, setCollections] = useState<PostmanCollection[]>([]);
   const [loading, setLoading] = useState(true);
@@ -115,15 +125,22 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const [sendError, setSendError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [curlOpen, setCurlOpen] = useState(false);
+  const [variablesOpen, setVariablesOpen] = useState(false);
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
 
+  const [globals, setGlobals] = useState<HttpKeyValue[]>([]);
   const collectionsRef = useRef<PostmanCollection[]>([]);
   const selectedRef = useRef<PendingRequestRef | null>(null);
   const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const dirtyCollections = useRef(new Set<string>());
   const activeSendId = useRef<string | null>(null);
   const sendCounter = useRef(0);
+  const globalsRef = useRef<HttpKeyValue[]>([]);
+  const globalsDirty = useRef(false);
+  const globalsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  globalsRef.current = globals;
 
   selectedRef.current = selected;
 
@@ -142,6 +159,12 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     selected !== null && selectedCollection !== null
       ? findRequestItem(selectedCollection.items, selected.requestId)
       : null;
+
+  const variableCollection = selectedCollection ?? activeCollection;
+  const variableScope = {
+    globals,
+    collection: variableCollection?.variables ?? [],
+  };
 
   /**************************************************************************
    * Persistence
@@ -186,6 +209,38 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
       ),
     );
     schedulePersist(updated.id);
+  }
+
+  function flushGlobals(): void {
+    if (!globalsDirty.current) return;
+    globalsDirty.current = false;
+    void api.savePostmanGlobals(globalsRef.current).catch((error) => {
+      addToast(
+        `Failed to save global variables: ${errorMessage(error)}`,
+        "error",
+      );
+    });
+  }
+
+  function updateGlobals(next: HttpKeyValue[]): void {
+    globalsRef.current = next;
+    globalsDirty.current = true;
+    setGlobals(next);
+    if (globalsSaveTimer.current) clearTimeout(globalsSaveTimer.current);
+    globalsSaveTimer.current = setTimeout(() => {
+      globalsSaveTimer.current = null;
+      flushGlobals();
+    }, SAVE_DEBOUNCE_MS);
+  }
+
+  function updateCollectionVariables(items: HttpKeyValue[]): void {
+    const collection = selectedCollection ?? activeCollection;
+    if (!collection) return;
+    replaceCollection({
+      ...collection,
+      variables: items,
+      updatedAt: Date.now(),
+    });
   }
 
   useEffect(() => {
@@ -233,6 +288,27 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const list = await api.getPostmanGlobals();
+        if (!cancelled) {
+          globalsRef.current = list;
+          setGlobals(list);
+        }
+      } catch (error) {
+        addToast(
+          `Failed to load global variables: ${errorMessage(error)}`,
+          "error",
+        );
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Persist any debounced edits when the mode is closed.
   useEffect(() => {
     const timers = saveTimers.current;
@@ -249,6 +325,9 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         }
       }
       dirty.clear();
+      if (globalsSaveTimer.current) clearTimeout(globalsSaveTimer.current);
+      globalsSaveTimer.current = null;
+      flushGlobals();
     };
   }, []);
 
@@ -589,9 +668,14 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   async function copyCurl(format: CurlFormat = "windows"): Promise<void> {
     if (selectedItem === null) return;
     try {
-      await api.copyText(toCurl(selectedItem.request, format));
+      const resolved = resolveRequestVariables(
+        selectedItem.request,
+        variableScope,
+        { dynamic: false },
+      );
+      await api.copyText(toCurl(resolved.request, format));
       addToast(
-        `${format === "bash" ? "Bash" : "Windows"} cURL command copied to clipboard`,
+        `${format === "bash" ? "Bash" : "Windows"} cURL command copied to clipboard${unresolvedNote(resolved.unresolved)}`,
       );
     } catch (error) {
       addToast(errorMessage(error), "error");
@@ -601,11 +685,17 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   async function saveCurl(format: CurlFormat = "windows"): Promise<void> {
     if (selectedItem === null) return;
     try {
+      const resolved = resolveRequestVariables(
+        selectedItem.request,
+        variableScope,
+        { dynamic: false },
+      );
       const filePath = await api.savePostmanCurl(
         `${safeFileName(selectedItem.name)}.curl.txt`,
-        toCurl(selectedItem.request, format),
+        toCurl(resolved.request, format),
       );
-      if (filePath) addToast(`cURL command saved to ${filePath}`);
+      if (filePath)
+        addToast(`cURL command saved to ${filePath}${unresolvedNote(resolved.unresolved)}`);
     } catch (error) {
       addToast(errorMessage(error), "error");
     }
@@ -620,6 +710,17 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     const selection = selected;
     if (item === null || selection === null || sending) return;
 
+    const resolved = resolveRequestVariables(item.request, variableScope);
+    if (resolved.unresolved.length > 0) {
+      setResponse(null);
+      setSendError(
+        `Unresolved variable${resolved.unresolved.length === 1 ? "" : "s"}: ${formatUnresolvedVariables(
+          resolved.unresolved,
+        )}`,
+      );
+      return;
+    }
+
     const sendId = `postman-${++sendCounter.current}`;
     activeSendId.current = sendId;
     setSending(true);
@@ -627,7 +728,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     setResponse(null);
 
     try {
-      const result = await api.sendPostmanRequest(item.request, sendId);
+      const result = await api.sendPostmanRequest(resolved.request, sendId);
       if (activeSendId.current !== sendId) return;
       if (selectedRef.current?.requestId !== selection.requestId) return;
       setResponse(result);
@@ -646,7 +747,8 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const sendRef = useRef(send);
   sendRef.current = send;
   const dialogOpenRef = useRef(false);
-  dialogOpenRef.current = curlOpen || prompt !== null || confirm !== null;
+  dialogOpenRef.current =
+    curlOpen || variablesOpen || prompt !== null || confirm !== null;
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
@@ -671,6 +773,14 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
           <div className="sidebar-header">
             <span className="logo">✦</span> Postman
             <span className="spacer" />
+            <button
+              type="button"
+              className="icon-btn"
+              title="Global & collection variables"
+              onClick={() => setVariablesOpen(true)}
+            >
+              {"{ }"}
+            </button>
             <button
               type="button"
               className="icon-btn"
@@ -776,6 +886,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
             <div className="postman-main">
               <RequestEditor
                 request={selectedItem.request}
+                variables={variableScope}
                 onChange={patchRequest}
                 onSend={() => void send()}
                 onCancel={cancelSend}
@@ -825,6 +936,14 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         open={curlOpen}
         onClose={() => setCurlOpen(false)}
         onImport={importCurl}
+      />
+      <VariablesDialog
+        open={variablesOpen}
+        globals={globals}
+        collection={variableCollection}
+        onGlobalsChange={updateGlobals}
+        onCollectionChange={updateCollectionVariables}
+        onClose={() => setVariablesOpen(false)}
       />
       {prompt !== null && (
         <PromptDialog

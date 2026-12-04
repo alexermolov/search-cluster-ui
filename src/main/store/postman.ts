@@ -3,11 +3,13 @@ import fs from 'node:fs'
 import type { Stats } from 'node:fs'
 import path from 'node:path'
 import { app } from 'electron'
-import type { PostmanCollection } from '../../shared/postman'
+import type { HttpKeyValue, PostmanCollection } from '../../shared/postman'
 
 interface PersistedFile {
   version: number
   collections: PostmanCollection[]
+  /** Application-wide variables available to every collection. */
+  globals?: HttpKeyValue[]
 }
 
 /**
@@ -79,8 +81,26 @@ export class PostmanCollectionStore {
       ...file.collections.filter((candidate) => candidate.id !== id),
       collection,
     ].sort((a, b) => a.name.localeCompare(b.name))
-    this.write({ version: file.version, collections })
+    this.write({
+      version: file.version,
+      collections,
+      globals: file.globals ?? [],
+    })
     return collection
+  }
+
+  getGlobals(): HttpKeyValue[] {
+    return this.read().globals ?? []
+  }
+
+  saveGlobals(globals: HttpKeyValue[]): HttpKeyValue[] {
+    const file = this.read()
+    this.write({
+      version: file.version,
+      collections: file.collections,
+      globals: globals.filter((item) => item.key.trim() !== ''),
+    })
+    return this.getGlobals()
   }
 
   delete(id: string): void {
@@ -88,6 +108,7 @@ export class PostmanCollectionStore {
     this.write({
       version: file.version,
       collections: file.collections.filter((collection) => collection.id !== id),
+      globals: file.globals ?? [],
     })
   }
 
@@ -108,7 +129,13 @@ export class PostmanCollectionStore {
         Array.isArray(parsed.collections) &&
         parsed.collections.every(isCollection)
       ) {
-        return { version: parsed.version ?? 1, collections: parsed.collections }
+        return {
+          version: parsed.version ?? 1,
+          collections: parsed.collections.map(normalizeCollection),
+          globals: Array.isArray(parsed.globals)
+            ? parsed.globals.filter(isKeyValue)
+            : [],
+        }
       }
     } catch {
       // Fall through to the corruption path below.
@@ -134,13 +161,36 @@ export class PostmanCollectionStore {
   }
 }
 
+function isKeyValue(value: unknown): value is HttpKeyValue {
+  if (typeof value !== 'object' || value === null) return false
+  const candidate = value as Partial<HttpKeyValue>
+  return (
+    typeof candidate.id === 'string' &&
+    typeof candidate.key === 'string' &&
+    typeof candidate.value === 'string' &&
+    typeof candidate.enabled === 'boolean'
+  )
+}
+
+/**
+ * Collections written before collection variables existed lack the field. Fill
+ * it in so older files keep loading instead of being reported as corrupt.
+ */
+function normalizeCollection(collection: PostmanCollection): PostmanCollection {
+  return {
+    ...collection,
+    variables: Array.isArray(collection.variables)
+      ? collection.variables.filter(isKeyValue)
+      : [],
+  }
+}
+
 function isCollection(value: unknown): value is PostmanCollection {
   if (typeof value !== 'object' || value === null) return false
   const candidate = value as Partial<PostmanCollection>
   return (
     typeof candidate.id === 'string' &&
     typeof candidate.name === 'string' &&
-    Array.isArray(candidate.items) &&
-    Array.isArray(candidate.variables)
+    Array.isArray(candidate.items)
   )
 }

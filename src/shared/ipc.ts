@@ -35,6 +35,7 @@ import type {
 } from './types'
 import type { KafkaConnectionInput } from './types'
 import type {
+  HttpKeyValue,
   HttpRequestDef,
   HttpResponseData,
   PostmanCollection,
@@ -141,6 +142,8 @@ export const IPC = {
   PostmanCollectionDelete: 'postman:collection-delete',
   PostmanCollectionsImport: 'postman:collections-import',
   PostmanCollectionExport: 'postman:collection-export',
+  PostmanGlobalsGet: 'postman:globals-get',
+  PostmanGlobalsSave: 'postman:globals-save',
   PostmanRequestSend: 'postman:request-send',
   PostmanCopyText: 'postman:copy-text',
   PostmanCurlSave: 'postman:curl-save',
@@ -497,6 +500,9 @@ export interface ElectronApi {
   importPostmanCollections(): Promise<PostmanCollection[]>
   /** Save one collection as a Postman Collection v2.1 JSON file. */
   exportPostmanCollection(id: string): Promise<string | null>
+  /** Application-wide variables shared by every collection. */
+  getPostmanGlobals(): Promise<HttpKeyValue[]>
+  savePostmanGlobals(variables: HttpKeyValue[]): Promise<HttpKeyValue[]>
   sendPostmanRequest(
     request: HttpRequestDef,
     requestId?: string,

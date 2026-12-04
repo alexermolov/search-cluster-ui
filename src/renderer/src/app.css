@@ -4467,6 +4467,15 @@ button.dropdown-item {
     font-size: 10px;
 }
 
+.postman-variable-warning {
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--yellow);
+    font-size: 10px;
+}
+
 .postman-editor-tabs {
     display: flex;
     align-items: center;
@@ -4770,6 +4779,45 @@ button.dropdown-item {
     width: 720px;
 }
 
+.postman-variables-modal {
+    width: 760px;
+}
+
+.postman-variables-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding-right: 4px;
+}
+
+.postman-variables-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.postman-variables-section h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.postman-variables-hint {
+    margin: 0;
+    font-size: 11px;
+}
+
+.postman-variables-modal code {
+    font-family: var(--mono);
+    background: var(--bg-elevated);
+    padding: 1px 4px;
+    border-radius: 4px;
+    font-size: 11px;
+}
+
 .postman-dialog-hint {
     margin: 0;
     font-size: 12px;
@@ -4784,6 +4832,10 @@ button.dropdown-item {
 
 @media (max-width: 850px) {
     .postman-curl-modal {
+        width: calc(100vw - 48px);
+    }
+
+    .postman-variables-modal {
         width: calc(100vw - 48px);
     }
 

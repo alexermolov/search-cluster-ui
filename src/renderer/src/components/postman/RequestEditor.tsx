@@ -4,11 +4,14 @@ import type {
   HttpBody,
   HttpBodyLanguage,
   HttpRequestDef,
+  PostmanVariableScope,
 } from "../../../../shared/postman";
 import {
   DEFAULT_HTTP_TIMEOUT_MS,
   HTTP_METHODS,
   buildUrl,
+  formatUnresolvedVariables,
+  resolveRequestVariables,
 } from "../../../../shared/postman";
 import { toCurl, type CurlFormat } from "../../../../shared/curl";
 import { JsonEditor } from "../JsonEditor";
@@ -18,6 +21,8 @@ type EditorTab = "params" | "headers" | "body" | "auth" | "curl";
 
 interface Props {
   request: HttpRequestDef;
+  /** Scope used to expand `{{name}}` placeholders in previews and cURL. */
+  variables: PostmanVariableScope;
   onChange: (patch: Partial<HttpRequestDef>) => void;
   onSend: () => void;
   onCancel: () => void;
@@ -89,6 +94,7 @@ function safeCurl(request: HttpRequestDef, format: CurlFormat): string {
 
 export function RequestEditor({
   request,
+  variables,
   onChange,
   onSend,
   onCancel,
@@ -113,8 +119,13 @@ export function RequestEditor({
   const auth = request.auth;
   const bodyMode = body.mode;
   const authMode = auth.mode;
-  const curl = safeCurl(request, curlFormat);
-  const urlPreview = request.url.trim() === "" ? "" : buildUrl(request);
+  const preview = resolveRequestVariables(request, variables, {
+    dynamic: false,
+  });
+  const curl = safeCurl(preview.request, curlFormat);
+  const hasUrl = request.url.trim() !== "";
+  const urlPreviewResolution = hasUrl ? preview : null;
+  const urlPreview = hasUrl ? buildUrl(preview.request) : "";
 
   const tabs: Array<{ id: EditorTab; label: string }> = [
     {
@@ -148,7 +159,7 @@ export function RequestEditor({
         <input
           className="input mono postman-url-input"
           value={request.url}
-          placeholder="https://api.example.com/resource"
+          placeholder="{{baseUrl}}/resource"
           spellCheck={false}
           onChange={(event) => onChange({ url: event.target.value })}
           onKeyDown={(event) => {
@@ -211,6 +222,19 @@ export function RequestEditor({
           s
         </label>
         <span className="spacer" />
+        {urlPreviewResolution !== null &&
+          urlPreviewResolution.unresolved.length > 0 && (
+            <span
+              className="postman-variable-warning"
+              title={`Undefined: ${formatUnresolvedVariables(
+                urlPreviewResolution.unresolved,
+              )}`}
+            >
+              {`Undefined: ${formatUnresolvedVariables(
+                urlPreviewResolution.unresolved,
+              )}`}
+            </span>
+          )}
         {urlPreview !== "" && (
           <span className="postman-url-preview mono" title={urlPreview}>
             {urlPreview}
