@@ -35,7 +35,13 @@ const ENVIRONMENTS_KEY = "postman.environments";
 const ACTIVE_ENVIRONMENT_KEY = "postman.activeEnvironment";
 const COOKIES_KEY = "postman.cookies";
 const HISTORY_KEY = "postman.history";
+const LAYOUT_KEY = "postman.layout";
 const MAX_HISTORY = 100;
+
+export interface PostmanLayout {
+  sidebarWidth?: number;
+  requestPct?: number;
+}
 
 function newId(prefix: string): string {
   try {
@@ -149,4 +155,25 @@ export function removeHistoryEntry(id: string): PostmanHistoryEntry[] {
 
 export function clearHistory(): void {
   writeJson(HISTORY_KEY, []);
+}
+
+export function loadLayout(): PostmanLayout {
+  const value = readJson<unknown>(LAYOUT_KEY, null);
+  if (value === null || typeof value !== "object") return {};
+  const raw = value as Record<string, unknown>;
+  const layout: PostmanLayout = {};
+  if (
+    typeof raw.sidebarWidth === "number" &&
+    Number.isFinite(raw.sidebarWidth)
+  ) {
+    layout.sidebarWidth = raw.sidebarWidth;
+  }
+  if (typeof raw.requestPct === "number" && Number.isFinite(raw.requestPct)) {
+    layout.requestPct = raw.requestPct;
+  }
+  return layout;
+}
+
+export function saveLayout(layout: PostmanLayout): void {
+  writeJson(LAYOUT_KEY, layout);
 }

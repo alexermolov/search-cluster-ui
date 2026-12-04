@@ -60,11 +60,13 @@ import {
   loadCookies,
   loadEnvironments,
   loadHistory,
+  loadLayout,
   pushHistory,
   removeHistoryEntry,
   saveActiveEnvironmentId,
   saveCookies,
   saveEnvironments,
+  saveLayout,
   type PostmanCookie,
   type PostmanEnvironment,
   type PostmanHistoryEntry,
@@ -79,6 +81,14 @@ const MAX_SIDEBAR_WIDTH = 640;
 const DEFAULT_REQUEST_PCT = 55;
 const MIN_REQUEST_PCT = 20;
 const MAX_REQUEST_PCT = 80;
+
+function clampSidebarWidth(width: number): number {
+  return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width));
+}
+
+function clampRequestPct(pct: number): number {
+  return Math.min(MAX_REQUEST_PCT, Math.max(MIN_REQUEST_PCT, pct));
+}
 
 interface PromptState {
   title: string;
@@ -442,8 +452,15 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   );
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
-  const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
-  const [requestPct, setRequestPct] = useState(DEFAULT_REQUEST_PCT);
+  const [sidebarWidth, setSidebarWidth] = useState(() =>
+    clampSidebarWidth(loadLayout().sidebarWidth ?? DEFAULT_SIDEBAR_WIDTH),
+  );
+  const [requestPct, setRequestPct] = useState(() =>
+    clampRequestPct(loadLayout().requestPct ?? DEFAULT_REQUEST_PCT),
+  );
+  const layoutRef = useRef({ sidebarWidth, requestPct });
+
+  layoutRef.current = { sidebarWidth, requestPct };
 
   const postmanMainRef = useRef<HTMLDivElement>(null);
 
@@ -1440,27 +1457,40 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  // Persist panel sizes so the workspace reopens with the same layout.
+  const layoutSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (layoutSaveTimer.current) clearTimeout(layoutSaveTimer.current);
+    layoutSaveTimer.current = setTimeout(() => {
+      layoutSaveTimer.current = null;
+      saveLayout(layoutRef.current);
+    }, SAVE_DEBOUNCE_MS);
+  }, [sidebarWidth, requestPct]);
+
+  useEffect(
+    () => () => {
+      if (!layoutSaveTimer.current) return;
+      clearTimeout(layoutSaveTimer.current);
+      layoutSaveTimer.current = null;
+      saveLayout(layoutRef.current);
+    },
+    [],
+  );
+
   /**************************************************************************
    * Render
    **************************************************************************/
 
   const resizeSidebar = useCallback((delta: number) => {
-    setSidebarWidth((width) =>
-      Math.min(
-        MAX_SIDEBAR_WIDTH,
-        Math.max(MIN_SIDEBAR_WIDTH, width + delta),
-      ),
-    );
+    setSidebarWidth((width) => clampSidebarWidth(width + delta));
   }, []);
 
   const resizeRequest = useCallback((delta: number) => {
     const height = postmanMainRef.current?.clientHeight ?? 0;
     if (height <= 0) return;
     setRequestPct((pct) =>
-      Math.min(
-        MAX_REQUEST_PCT,
-        Math.max(MIN_REQUEST_PCT, pct + (delta / height) * 100),
-      ),
+      clampRequestPct(pct + (delta / height) * 100),
     );
   }, []);
 
