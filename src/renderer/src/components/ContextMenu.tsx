@@ -7,6 +7,7 @@ import {
 
 export interface ContextMenuItem {
   label: string;
+  group?: string;
   danger?: boolean;
   disabled?: boolean;
   onSelect: () => void;
@@ -59,19 +60,24 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
 
   return (
     <div className="context-menu" ref={ref} style={{ left: pos.x, top: pos.y }}>
-      {items.map((item) => (
-        <button
-          key={item.label}
-          type="button"
-          className={`context-menu-item${item.danger ? " danger" : ""}`}
-          disabled={item.disabled}
-          onClick={() => {
-            onClose();
-            item.onSelect();
-          }}
-        >
-          {item.label}
-        </button>
+      {items.map((item, index) => (
+        <div key={`${item.group ?? ""}:${item.label}:${index}`}>
+          {item.group !== undefined &&
+            (index === 0 || items[index - 1].group !== item.group) && (
+              <div className="context-menu-group">{item.group}</div>
+            )}
+          <button
+            type="button"
+            className={`context-menu-item${item.danger ? " danger" : ""}`}
+            disabled={item.disabled}
+            onClick={() => {
+              onClose();
+              item.onSelect();
+            }}
+          >
+            {item.label}
+          </button>
+        </div>
       ))}
     </div>
   );

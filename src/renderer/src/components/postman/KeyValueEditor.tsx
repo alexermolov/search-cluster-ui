@@ -1,5 +1,9 @@
-import type { HttpKeyValue } from "../../../../shared/postman";
+import type {
+  HttpKeyValue,
+  PostmanVariableScope,
+} from "../../../../shared/postman";
 import { makeKeyValue } from "../../../../shared/postman";
+import { VariableInput } from "./VariableInput";
 
 interface Props {
   items: HttpKeyValue[];
@@ -7,6 +11,7 @@ interface Props {
   keyPlaceholder?: string;
   valuePlaceholder?: string;
   addLabel?: string;
+  variables?: PostmanVariableScope;
 }
 
 /** Checkbox + key + value table used by params, headers and form bodies. */
@@ -16,6 +21,7 @@ export function KeyValueEditor({
   keyPlaceholder = "Key",
   valuePlaceholder = "Value",
   addLabel = "Add",
+  variables,
 }: Props) {
   function update(id: string, patch: Partial<HttpKeyValue>): void {
     onChange(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
@@ -51,18 +57,38 @@ export function KeyValueEditor({
             title="Enable entry"
             onChange={(event) => update(item.id, { enabled: event.target.checked })}
           />
-          <input
-            className="input mono"
-            value={item.key}
-            placeholder={keyPlaceholder}
-            onChange={(event) => update(item.id, { key: event.target.value })}
-          />
-          <input
-            className="input mono"
-            value={item.value}
-            placeholder={valuePlaceholder}
-            onChange={(event) => update(item.id, { value: event.target.value })}
-          />
+          {variables ? (
+            <VariableInput
+              className="input mono"
+              value={item.key}
+              variables={variables}
+              placeholder={keyPlaceholder}
+              onChange={(key) => update(item.id, { key })}
+            />
+          ) : (
+            <input
+              className="input mono"
+              value={item.key}
+              placeholder={keyPlaceholder}
+              onChange={(event) => update(item.id, { key: event.target.value })}
+            />
+          )}
+          {variables ? (
+            <VariableInput
+              className="input mono"
+              value={item.value}
+              variables={variables}
+              placeholder={valuePlaceholder}
+              onChange={(value) => update(item.id, { value })}
+            />
+          ) : (
+            <input
+              className="input mono"
+              value={item.value}
+              placeholder={valuePlaceholder}
+              onChange={(event) => update(item.id, { value: event.target.value })}
+            />
+          )}
           <button
             type="button"
             className="icon-btn postman-kv-remove"

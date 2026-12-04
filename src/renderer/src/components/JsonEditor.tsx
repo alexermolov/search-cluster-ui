@@ -10,7 +10,9 @@ import {
 } from "@codemirror/view";
 import { autocompletion } from "@codemirror/autocomplete";
 import type { CompletionSource } from "@codemirror/autocomplete";
+import type { PostmanVariableScope } from "../../../shared/postman";
 import { useApp } from "../store";
+import { variableContextMenuItems } from "./postman/VariableContextMenu";
 
 interface Props {
   value: string;
@@ -23,6 +25,7 @@ interface Props {
   completions?: CompletionSource;
   className?: string;
   style?: React.CSSProperties;
+  variableScope?: PostmanVariableScope;
 }
 
 /**
@@ -39,6 +42,7 @@ export function JsonEditor({
   completions,
   className,
   style,
+  variableScope,
 }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -53,6 +57,8 @@ export function JsonEditor({
   onRunRef.current = onRun;
   const completionsRef = useRef(completions);
   completionsRef.current = completions;
+  const variableScopeRef = useRef(variableScope);
+  variableScopeRef.current = variableScope;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -60,6 +66,26 @@ export function JsonEditor({
     // Delegate to the latest completions prop without rebuilding the editor.
     const delegate: CompletionSource = (context) =>
       completionsRef.current?.(context) ?? null;
+    const variableSource: CompletionSource = (context) => {
+      const scope = variableScopeRef.current;
+      const match = context.matchBefore(/\{\{[^{}]*$/);
+      if (!scope || !match) return null;
+      const query = match.text.slice(2);
+      const options = variableContextMenuItems(scope, () => undefined, query).map(
+        (item) => ({
+          label: item.label,
+          detail: item.group,
+          type: "variable",
+        }),
+      );
+      return options.length > 0
+        ? {
+            from: match.from,
+            options,
+            validFor: /\{\{[^{}]*$/,
+          }
+        : null;
+    };
 
     const view = new EditorView({
       doc: value,
@@ -72,7 +98,10 @@ export function JsonEditor({
         themeCompartment.current.of(theme === "dark" ? oneDark : []),
         EditorView.lineWrapping,
         placeholder !== undefined ? cmPlaceholder(placeholder) : [],
-        autocompletion({ override: [delegate] }),
+        autocompletion({
+          override: [delegate, variableSource],
+          activateOnTyping: true,
+        }),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             const text = update.state.doc.toString();

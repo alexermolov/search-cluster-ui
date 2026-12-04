@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type {
   HttpAuth,
   HttpBody,
@@ -11,11 +11,14 @@ import {
   HTTP_METHODS,
   buildUrl,
   formatUnresolvedVariables,
+  parseQueryString,
   resolveRequestVariables,
+  splitUrlQuery,
 } from "../../../../shared/postman";
 import { toCurl, type CurlFormat } from "../../../../shared/curl";
 import { JsonEditor } from "../JsonEditor";
 import { KeyValueEditor } from "./KeyValueEditor";
+import { VariableInput } from "./VariableInput";
 
 type EditorTab = "params" | "headers" | "body" | "auth" | "curl";
 
@@ -81,6 +84,34 @@ function activeEntryCount(items: HttpRequestDef["params"]): number {
   return items.filter((item) => item.enabled && item.key.trim() !== "").length;
 }
 
+function parseUrlInput(
+  value: string,
+  currentParams: HttpRequestDef["params"],
+): Pick<HttpRequestDef, "url" | "params"> {
+  const { base, query } = splitUrlQuery(value.trim());
+  const parsedParams = parseQueryString(query);
+  let parsedIndex = 0;
+  const params = currentParams.flatMap((param) => {
+    if (!param.enabled) return [param];
+    const parsed = parsedParams[parsedIndex++];
+    return parsed
+      ? [
+          {
+            ...parsed,
+            id: param.id,
+            description:
+              param.key === parsed.key ? param.description : undefined,
+          },
+        ]
+      : [];
+  });
+
+  return {
+    url: base,
+    params: [...params, ...parsedParams.slice(parsedIndex)],
+  };
+}
+
 /** Render the cURL preview without letting a malformed body crash the editor. */
 function safeCurl(request: HttpRequestDef, format: CurlFormat): string {
   try {
@@ -104,6 +135,11 @@ export function RequestEditor({
   onSaveCurl,
 }: Props) {
   const [tab, setTab] = useState<EditorTab>("params");
+  const [urlDraft, setUrlDraft] = useState(() => buildUrl(request));
+  const [urlFocused, setUrlFocused] = useState(false);
+  useEffect(() => {
+    if (!urlFocused) setUrlDraft(buildUrl(request));
+  }, [request, urlFocused]);
   const [curlFormat, setCurlFormat] = useState<CurlFormat>("windows");
   const settings = request.settings ?? {
     verifyTls: true,
@@ -156,12 +192,18 @@ export function RequestEditor({
             </option>
           ))}
         </select>
-        <input
+        <VariableInput
           className="input mono postman-url-input"
-          value={request.url}
+          value={urlDraft}
+          variables={variables}
           placeholder="{{baseUrl}}/resource"
           spellCheck={false}
-          onChange={(event) => onChange({ url: event.target.value })}
+          onFocus={() => setUrlFocused(true)}
+          onBlur={() => setUrlFocused(false)}
+          onChange={(url) => {
+            setUrlDraft(url);
+            onChange(parseUrlInput(url, request.params));
+          }}
           onKeyDown={(event) => {
             if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
               event.preventDefault();
@@ -259,6 +301,7 @@ export function RequestEditor({
         {tab === "params" && (
           <KeyValueEditor
             items={request.params}
+            variables={variables}
             onChange={(params) => onChange({ params })}
             keyPlaceholder="Parameter"
             valuePlaceholder="Value"
@@ -269,6 +312,7 @@ export function RequestEditor({
         {tab === "headers" && (
           <KeyValueEditor
             items={request.headers}
+            variables={variables}
             onChange={(headers) => onChange({ headers })}
             keyPlaceholder="Header"
             valuePlaceholder="Value"
@@ -353,11 +397,13 @@ export function RequestEditor({
                 onRun={onSend}
                 minHeight="220px"
                 placeholder='{"key": "value"}'
+                variableScope={variables}
               />
             )}
             {body.mode === "urlencoded" && (
               <KeyValueEditor
                 items={body.items}
+                variables={variables}
                 onChange={(items) =>
                   onChange({ body: { mode: "urlencoded", items } })
                 }
@@ -367,6 +413,7 @@ export function RequestEditor({
             {body.mode === "formdata" && (
               <KeyValueEditor
                 items={body.items}
+                variables={variables}
                 onChange={(items) =>
                   onChange({ body: { mode: "formdata", items } })
                 }
@@ -377,17 +424,19 @@ export function RequestEditor({
               <div className="postman-graphql">
                 <label className="field">
                   <span>Query</span>
-                  <textarea
+                  <VariableInput
+                    as="textarea"
                     className="input mono"
                     rows={8}
                     value={body.query}
+                    variables={variables}
                     spellCheck={false}
-                    onChange={(event) =>
+                    onChange={(query) =>
                       onChange({
                         body: {
                           ...body,
                           mode: "graphql",
-                          query: event.target.value,
+                          query,
                         },
                       })
                     }
@@ -395,17 +444,19 @@ export function RequestEditor({
                 </label>
                 <label className="field">
                   <span>Variables (JSON)</span>
-                  <textarea
+                  <VariableInput
+                    as="textarea"
                     className="input mono"
                     rows={4}
                     value={body.variables}
+                    variables={variables}
                     spellCheck={false}
-                    onChange={(event) =>
+                    onChange={(bodyVariables) =>
                       onChange({
                         body: {
                           ...body,
                           mode: "graphql",
-                          variables: event.target.value,
+                          variables: bodyVariables,
                         },
                       })
                     }
@@ -442,12 +493,13 @@ export function RequestEditor({
             {auth.mode === "bearer" && (
               <label className="postman-inline-field">
                 <span>Token</span>
-                <input
+                <VariableInput
                   className="input mono"
                   value={auth.token}
-                  onChange={(event) =>
+                  variables={variables}
+                  onChange={(token) =>
                     onChange({
-                      auth: { mode: "bearer", token: event.target.value },
+                      auth: { mode: "bearer", token },
                     })
                   }
                 />
@@ -458,15 +510,16 @@ export function RequestEditor({
               <div className="postman-auth-row">
                 <label className="postman-inline-field">
                   <span>Username</span>
-                  <input
+                  <VariableInput
                     className="input"
                     value={auth.username}
-                    onChange={(event) =>
+                    variables={variables}
+                    onChange={(username) =>
                       onChange({
                         auth: {
                           ...auth,
                           mode: "basic",
-                          username: event.target.value,
+                          username,
                         },
                       })
                     }
@@ -474,16 +527,17 @@ export function RequestEditor({
                 </label>
                 <label className="postman-inline-field">
                   <span>Password</span>
-                  <input
+                  <VariableInput
                     className="input"
                     type="password"
                     value={auth.password}
-                    onChange={(event) =>
+                    variables={variables}
+                    onChange={(password) =>
                       onChange({
                         auth: {
                           ...auth,
                           mode: "basic",
-                          password: event.target.value,
+                          password,
                         },
                       })
                     }
@@ -496,15 +550,16 @@ export function RequestEditor({
               <div className="postman-auth-row">
                 <label className="postman-inline-field">
                   <span>Key</span>
-                  <input
+                  <VariableInput
                     className="input mono"
                     value={auth.key}
-                    onChange={(event) =>
+                    variables={variables}
+                    onChange={(key) =>
                       onChange({
                         auth: {
                           ...auth,
                           mode: "apikey",
-                          key: event.target.value,
+                          key,
                         },
                       })
                     }
@@ -512,15 +567,16 @@ export function RequestEditor({
                 </label>
                 <label className="postman-inline-field">
                   <span>Value</span>
-                  <input
+                  <VariableInput
                     className="input mono"
                     value={auth.value}
-                    onChange={(event) =>
+                    variables={variables}
+                    onChange={(value) =>
                       onChange({
                         auth: {
                           ...auth,
                           mode: "apikey",
-                          value: event.target.value,
+                          value,
                         },
                       })
                     }

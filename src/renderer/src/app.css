@@ -3786,6 +3786,8 @@ button.dropdown-item {
     position: fixed;
     z-index: 200;
     min-width: 180px;
+    max-height: 70vh;
+    overflow-y: auto;
     background: var(--bg-elevated);
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -3794,6 +3796,15 @@ button.dropdown-item {
     display: flex;
     flex-direction: column;
     gap: 1px;
+}
+
+.context-menu-group {
+    padding: 6px 10px 3px;
+    color: var(--text-dim);
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
 }
 
 .context-menu-item {
