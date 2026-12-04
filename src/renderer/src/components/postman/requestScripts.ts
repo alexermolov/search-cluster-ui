@@ -3,12 +3,15 @@ import type { HttpRequestDef, HttpResponseData } from "../../../../shared/postma
 export interface RequestScriptContext {
   request: HttpRequestDef;
   globals: Record<string, string>;
+  environment: Record<string, string>;
   collection: Record<string, string>;
+  folders?: Record<string, string>[];
   response?: HttpResponseData;
 }
 
 export interface RequestScriptResult {
   globals: Record<string, string>;
+  environment: Record<string, string>;
   collection: Record<string, string>;
   variables: Record<string, string>;
   tests: Array<{ name: string; passed: boolean; message?: string }>;
@@ -27,6 +30,8 @@ self.onmessage = async ({ data }) => {
   const output = [];
   const globals = Object.assign(Object.create(null), data.context.globals);
   const collection = Object.assign(Object.create(null), data.context.collection);
+  const environment = Object.assign(Object.create(null), data.context.environment);
+  const folders = Object.assign(Object.create(null), ...(data.context.folders || []));
   const locals = Object.create(null);
   const headers = data.context.request.headers
     .filter((header) => header.enabled)
@@ -38,12 +43,18 @@ self.onmessage = async ({ data }) => {
     toObject: () => ({ ...store }),
   });
   const variables = {
-    get: (name) => locals[name] ?? collection[name] ?? globals[name],
+    get: (name) => locals[name] ?? environment[name] ?? folders[name] ?? collection[name] ?? globals[name],
     set: (name, value) => { locals[name] = String(value); },
     unset: (name) => { delete locals[name]; },
-    toObject: () => ({ ...globals, ...collection, ...locals }),
+    toObject: () => ({
+      ...globals,
+      ...collection,
+      ...folders,
+      ...environment,
+      ...locals,
+    }),
     replaceIn: (text) => String(text).replace(/\\{\\{([^{}]+)\\}\\}/g, (match, name) =>
-      locals[name] ?? collection[name] ?? globals[name] ?? match),
+      locals[name] ?? environment[name] ?? folders[name] ?? collection[name] ?? globals[name] ?? match),
   };
   const response = data.context.response;
   const responseApi = response ? {
@@ -66,7 +77,7 @@ self.onmessage = async ({ data }) => {
   const pm = {
     variables,
     collectionVariables: variableApi(collection),
-    environment: variableApi(collection),
+    environment: variableApi(environment),
     globals: variableApi(globals),
     request: {
       method: data.context.request.method,
@@ -130,6 +141,7 @@ self.onmessage = async ({ data }) => {
   await Promise.all(pendingTests);
   self.postMessage({
     globals,
+    environment,
     collection,
     variables: locals,
     tests,
@@ -146,6 +158,7 @@ export function runRequestScript(
   if (!script.trim()) {
     return Promise.resolve({
       globals: context.globals,
+      environment: context.environment,
       collection: context.collection,
       variables: Object.create(null) as Record<string, string>,
       tests: [],

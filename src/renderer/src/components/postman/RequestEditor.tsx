@@ -34,6 +34,8 @@ interface Props {
   request: HttpRequestDef;
   /** Scope used to expand `{{name}}` placeholders in previews and cURL. */
   variables: PostmanVariableScope;
+  inheritedAuth: HttpAuth;
+  inheritedSettings: HttpRequestDef["settings"];
   onChange: (patch: Partial<HttpRequestDef>) => void;
   onSend: () => void;
   onCancel: () => void;
@@ -71,6 +73,8 @@ function defaultAuthFor(
   current: HttpAuth,
 ): HttpAuth {
   switch (mode) {
+    case "inherit":
+      return { mode };
     case "none":
       return { mode: "none" };
     case "bearer":
@@ -134,6 +138,8 @@ function safeCurl(request: HttpRequestDef, format: CurlFormat): string {
 export function RequestEditor({
   request,
   variables,
+  inheritedAuth,
+  inheritedSettings,
   onChange,
   onSend,
   onCancel,
@@ -149,10 +155,11 @@ export function RequestEditor({
     if (!urlFocused) setUrlDraft(buildUrl(request));
   }, [request, urlFocused]);
   const [curlFormat, setCurlFormat] = useState<CurlFormat>("windows");
-  const settings = request.settings ?? {
+  const requestSettings = request.settings ?? {
     verifyTls: true,
     timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
   };
+  const settings = request.inheritSettings ? inheritedSettings : requestSettings;
   const methods = HTTP_METHODS.includes(
     request.method as (typeof HTTP_METHODS)[number],
   )
@@ -163,7 +170,11 @@ export function RequestEditor({
   const auth = request.auth;
   const bodyMode = body.mode;
   const authMode = auth.mode;
-  const preview = resolveRequestVariables(request, variables, {
+  const previewRequest =
+    request.auth.mode === "inherit"
+      ? { ...request, auth: inheritedAuth }
+      : request;
+  const preview = resolveRequestVariables(previewRequest, variables, {
     dynamic: false,
   });
   const curl = safeCurl(preview.request, curlFormat);
@@ -240,9 +251,27 @@ export function RequestEditor({
         <label className="checkbox postman-option">
           <input
             type="checkbox"
+            checked={request.inheritSettings === true}
+            onChange={(event) => {
+              const inherit = event.target.checked;
+              onChange({
+                inheritSettings: inherit,
+                ...(!inherit && request.inheritSettings
+                  ? { settings: inheritedSettings }
+                  : {}),
+              });
+            }}
+          />
+          Inherit TLS and timeout
+        </label>
+        <label className="checkbox postman-option">
+          <input
+            type="checkbox"
             checked={!settings.verifyTls}
+            disabled={request.inheritSettings === true}
             onChange={(event) =>
               onChange({
+                inheritSettings: false,
                 settings: {
                   ...settings,
                   verifyTls: !event.target.checked,
@@ -259,10 +288,12 @@ export function RequestEditor({
             type="number"
             min={1}
             value={Math.max(1, Math.round(settings.timeoutMs / 1000))}
+            disabled={request.inheritSettings === true}
             onChange={(event) => {
               const seconds = Number(event.target.value);
               if (Number.isFinite(seconds) && seconds > 0) {
                 onChange({
+                  inheritSettings: false,
                   settings: {
                     ...settings,
                     timeoutMs: Math.round(seconds * 1000),
@@ -509,6 +540,7 @@ export function RequestEditor({
                   })
                 }
               >
+                <option value="inherit">Inherit from collection/folder</option>
                 <option value="none">No auth</option>
                 <option value="bearer">Bearer token</option>
                 <option value="basic">Basic auth</option>
@@ -633,6 +665,12 @@ export function RequestEditor({
             {auth.mode === "none" && (
               <div className="postman-tab-empty">
                 This request is sent without authentication.
+              </div>
+            )}
+            {auth.mode === "inherit" && (
+              <div className="postman-tab-empty">
+                Uses authentication settings from the nearest folder or
+                collection.
               </div>
             )}
           </div>

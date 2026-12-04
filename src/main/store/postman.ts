@@ -182,6 +182,21 @@ function normalizeCollection(collection: PostmanCollection): PostmanCollection {
     variables: Array.isArray(collection.variables)
       ? collection.variables.filter(isKeyValue)
       : [],
+    items: collection.items.map(normalizeNode),
+  }
+}
+
+function normalizeNode(
+  node: PostmanCollection['items'][number],
+): PostmanCollection['items'][number] {
+  if (node.kind === 'request') return node
+  return {
+    ...node,
+    description: typeof node.description === 'string' ? node.description : '',
+    variables: Array.isArray(node.variables)
+      ? node.variables.filter(isKeyValue)
+      : [],
+    items: node.items.map(normalizeNode),
   }
 }
 

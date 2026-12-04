@@ -352,6 +352,19 @@ export async function sendHttpRequest(
       if (isRedirect(response.status) && location && redirects < MAX_REDIRECTS) {
         const next = new URL(location, currentUrl).toString()
         redirects += 1
+        const previousUrl = new URL(currentUrl)
+        const nextUrl = new URL(next)
+        if (
+          previousUrl.protocol !== nextUrl.protocol ||
+          previousUrl.hostname !== nextUrl.hostname ||
+          previousUrl.port !== nextUrl.port
+        ) {
+          currentHeaders = removeHeaders(currentHeaders, [
+            'Authorization',
+            'Proxy-Authorization',
+            'Cookie',
+          ])
+        }
         // 301/302/303 turn non-GET requests into GET, matching browsers/cURL.
         if (
           response.status === 303 ||

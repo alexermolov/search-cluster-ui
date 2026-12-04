@@ -38,6 +38,7 @@ export type HttpBody =
   | { mode: 'graphql'; query: string; variables: string }
 
 export type HttpAuth =
+  | { mode: 'inherit' }
   | { mode: 'none' }
   | { mode: 'bearer'; token: string }
   | { mode: 'basic'; username: string; password: string }
@@ -58,6 +59,7 @@ export interface HttpRequestDef {
   body: HttpBody
   auth: HttpAuth
   settings: HttpRequestSettings
+  inheritSettings?: boolean
   preRequestScript?: string
   postResponseScript?: string
 }
@@ -67,6 +69,11 @@ export interface CollectionFolder {
   kind: 'folder'
   name: string
   description: string
+  variables?: HttpKeyValue[]
+  auth?: HttpAuth
+  settings?: HttpRequestSettings
+  preRequestScript?: string
+  postResponseScript?: string
   items: CollectionNode[]
 }
 
@@ -85,6 +92,10 @@ export interface PostmanCollection {
   description: string
   /** Collection-level variables (`{{baseUrl}}` and friends). */
   variables: HttpKeyValue[]
+  auth?: HttpAuth
+  settings?: HttpRequestSettings
+  preRequestScript?: string
+  postResponseScript?: string
   items: CollectionNode[]
   createdAt: number
   updatedAt: number
@@ -148,6 +159,7 @@ export function emptyHttpRequest(): HttpRequestDef {
     body: { mode: 'none' },
     auth: { mode: 'none' },
     settings: { verifyTls: true, timeoutMs: DEFAULT_HTTP_TIMEOUT_MS },
+    inheritSettings: true,
   }
 }
 
@@ -167,6 +179,7 @@ export function makeFolder(
     kind: 'folder',
     name,
     description: '',
+    variables: [],
     items,
   }
 }
@@ -178,6 +191,8 @@ export function createPostmanCollection(name: string): PostmanCollection {
     name,
     description: '',
     variables: [],
+    auth: { mode: 'none' },
+    settings: { verifyTls: true, timeoutMs: DEFAULT_HTTP_TIMEOUT_MS },
     items: [],
     createdAt: now,
     updatedAt: now,
@@ -195,8 +210,14 @@ export function createPostmanCollection(name: string): PostmanCollection {
 export interface PostmanVariableScope {
   /** Application-wide variables shared by every collection. */
   globals?: HttpKeyValue[]
+  /** Variables from the currently selected environment. */
+  environment?: HttpKeyValue[]
   /** Variables defined on the collection that owns the request. */
   collection?: HttpKeyValue[]
+  /** Variables defined by containing folders, ordered outermost to innermost. */
+  folders?: HttpKeyValue[][]
+  /** Request-local variables, which have the highest Postman scope precedence. */
+  local?: HttpKeyValue[]
 }
 
 export interface ResolveVariablesOptions {
@@ -464,9 +485,13 @@ function buildVariableMap(scope: PostmanVariableScope): Map<string, string> {
       map.set(key, item.value)
     }
   }
-  // Later entries win: collection variables override global ones.
+  // Later entries win: collection variables override globals, and the active
+  // environment overrides collection variables, matching Postman precedence.
   add(scope.globals)
   add(scope.collection)
+  for (const folder of scope.folders ?? []) add(folder)
+  add(scope.environment)
+  add(scope.local)
   return map
 }
 
@@ -567,6 +592,9 @@ export function resolveRequestVariables(
   const auth = request.auth
   let resolvedAuth: HttpAuth
   switch (auth.mode) {
+    case 'inherit':
+      resolvedAuth = auth
+      break
     case 'none':
       resolvedAuth = auth
       break
@@ -652,6 +680,22 @@ export function findRequestItem(
   return node?.kind === 'request' ? node : null
 }
 
+/** Folder ancestors of a node, ordered from the collection root to its parent. */
+export function findParentFolders(
+  nodes: CollectionNode[],
+  nodeId: string,
+  ancestors: CollectionFolder[] = [],
+): CollectionFolder[] | null {
+  for (const node of nodes) {
+    if (node.id === nodeId) return ancestors
+    if (node.kind === 'folder') {
+      const found = findParentFolders(node.items, nodeId, [...ancestors, node])
+      if (found) return found
+    }
+  }
+  return null
+}
+
 export function findRequestInCollections(
   collections: PostmanCollection[],
   requestId: string,
@@ -691,6 +735,128 @@ export function insertNode(
     }
     return { ...candidate, items: insertNode(candidate.items, parentId, node) }
   })
+}
+
+function insertNodeAt(
+  nodes: CollectionNode[],
+  parentId: string | null,
+  index: number,
+  node: CollectionNode,
+): CollectionNode[] | null {
+  if (parentId === null) {
+    const next = [...nodes]
+    next.splice(Math.max(0, Math.min(index, next.length)), 0, node)
+    return next
+  }
+  let inserted = false
+  const next = nodes.map((candidate) => {
+    if (candidate.kind !== 'folder') return candidate
+    if (candidate.id === parentId) {
+      inserted = true
+      const items = [...candidate.items]
+      items.splice(Math.max(0, Math.min(index, items.length)), 0, node)
+      return { ...candidate, items }
+    }
+    const items = insertNodeAt(candidate.items, parentId, index, node)
+    if (items) {
+      inserted = true
+      return { ...candidate, items }
+    }
+    return candidate
+  })
+  return inserted ? next : null
+}
+
+/** Move a node to a sibling position or into a folder; invalid cycles are rejected. */
+export function moveNode(
+  nodes: CollectionNode[],
+  nodeId: string,
+  parentId: string | null,
+  index: number,
+): CollectionNode[] | null {
+  const source = findNode(nodes, nodeId)
+  if (!source || source.id === parentId) return null
+  if (parentId !== null) {
+    const parent = findNode(nodes, parentId)
+    if (!parent || parent.kind !== 'folder' || subtreeContainsId(source, parentId)) {
+      return null
+    }
+  }
+
+  function locate(
+    items: CollectionNode[],
+    targetId: string,
+    parent: string | null,
+  ): { parentId: string | null; index: number } | null {
+    const foundIndex = items.findIndex((item) => item.id === targetId)
+    if (foundIndex >= 0) return { parentId: parent, index: foundIndex }
+    for (const item of items) {
+      if (item.kind === 'folder') {
+        const found = locate(item.items, targetId, item.id)
+        if (found) return found
+      }
+    }
+    return null
+  }
+
+  const location = locate(nodes, nodeId, null)
+  if (!location) return null
+  const remaining = removeNode(nodes, nodeId)
+  const insertionIndex =
+    location.parentId === parentId && location.index < index ? index - 1 : index
+  return insertNodeAt(remaining, parentId, insertionIndex, source)
+}
+
+export function moveNodeBetweenTrees(
+  sourceNodes: CollectionNode[],
+  targetNodes: CollectionNode[],
+  nodeId: string,
+  parentId: string | null,
+  index: number,
+): { sourceNodes: CollectionNode[]; targetNodes: CollectionNode[] } | null {
+  const source = findNode(sourceNodes, nodeId)
+  if (!source) return null
+  if (
+    parentId !== null &&
+    findNode(targetNodes, parentId)?.kind !== 'folder'
+  ) {
+    return null
+  }
+  const nextTarget = insertNodeAt(targetNodes, parentId, index, source)
+  if (!nextTarget) return null
+  return {
+    sourceNodes: removeNode(sourceNodes, nodeId),
+    targetNodes: nextTarget,
+  }
+}
+
+/** Deep-copy a collection node and give it fresh ids at every level. */
+export function cloneNodeWithNewIds(node: CollectionNode): CollectionNode {
+  const duplicate = cloneNodes([node])[0]
+  return { ...duplicate, name: `${duplicate.name} copy` }
+}
+
+/** Insert a cloned node immediately after its source at the same tree level. */
+export function duplicateNode(
+  nodes: CollectionNode[],
+  nodeId: string,
+): { nodes: CollectionNode[]; duplicate: CollectionNode } | null {
+  const source = findNode(nodes, nodeId)
+  if (!source) return null
+  const duplicate = cloneNodeWithNewIds(source)
+
+  function insertAfter(items: CollectionNode[]): CollectionNode[] {
+    const index = items.findIndex((item) => item.id === nodeId)
+    if (index >= 0) {
+      const next = [...items]
+      next.splice(index + 1, 0, duplicate)
+      return next
+    }
+    return items.map((item) =>
+      item.kind === 'folder' ? { ...item, items: insertAfter(item.items) } : item,
+    )
+  }
+  return { nodes: insertAfter(nodes), duplicate }
 }
 
 export function removeNode(
@@ -1113,8 +1279,10 @@ function authValue(
 }
 
 function parseRequestAuth(raw: unknown): HttpAuth {
-  if (!isObject(raw)) return { mode: 'none' }
+  if (!isObject(raw)) return { mode: 'inherit' }
   switch (asString(raw.type).toLowerCase()) {
+    case 'noauth':
+      return { mode: 'none' }
     case 'bearer': {
       const token = authValue(raw, 'bearer', 'token')
       return token === '' ? { mode: 'none' } : { mode: 'bearer', token }
@@ -1136,7 +1304,47 @@ function parseRequestAuth(raw: unknown): HttpAuth {
       }
     }
     default:
-      return { mode: 'none' }
+      return { mode: 'inherit' }
+  }
+}
+
+function parseContainerSettings(raw: unknown): HttpRequestSettings | undefined {
+  if (!isObject(raw)) return undefined
+  const timeoutMs = Number(raw.timeoutMs)
+  return {
+    verifyTls: raw.verifyTls !== false,
+    timeoutMs:
+      Number.isFinite(timeoutMs) && timeoutMs > 0
+        ? timeoutMs
+        : DEFAULT_HTTP_TIMEOUT_MS,
+  }
+}
+
+function parseEventScripts(rawEvents: unknown): {
+  preRequestScript?: string
+  postResponseScript?: string
+} {
+  let preRequestScript = ''
+  let postResponseScript = ''
+  for (const event of asArray(rawEvents)) {
+    if (!isObject(event) || !isObject(event.script) || event.disabled === true) {
+      continue
+    }
+    const listen = asString(event.listen).toLowerCase()
+    const exec = event.script.exec
+    const source = Array.isArray(exec)
+      ? exec.map((line) => asString(line)).join('\n')
+      : asString(exec)
+    if (listen === 'prerequest') {
+      preRequestScript = [preRequestScript, source].filter(Boolean).join('\n')
+    }
+    if (listen === 'test' || listen === 'preresponse' || listen === 'postresponse') {
+      postResponseScript = [postResponseScript, source].filter(Boolean).join('\n')
+    }
+  }
+  return {
+    ...(preRequestScript ? { preRequestScript } : {}),
+    ...(postResponseScript ? { postResponseScript } : {}),
   }
 }
 
@@ -1155,7 +1363,13 @@ function parseRequest(raw: unknown): HttpRequestDef | null {
     headers: parseKeyValueArray(raw.header),
     body: parseRequestBody(raw.body),
     auth: parseRequestAuth(raw.auth),
-    settings: { verifyTls: true, timeoutMs: DEFAULT_HTTP_TIMEOUT_MS },
+    inheritSettings:
+      raw.inheritSettings === true ||
+      (raw.inheritSettings === undefined && raw.settings === undefined),
+    settings: parseContainerSettings(raw.settings) ?? {
+      verifyTls: true,
+      timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
+    },
   }
 }
 
@@ -1172,6 +1386,14 @@ function parseItems(rawItems: unknown[]): CollectionNode[] {
         kind: 'folder',
         name,
         description: descriptionText(entry.description),
+        ...(Array.isArray(entry.variable)
+          ? { variables: parseKeyValueArray(entry.variable) }
+          : {}),
+        ...(entry.auth !== undefined ? { auth: parseRequestAuth(entry.auth) } : {}),
+        ...(parseContainerSettings(entry.settings)
+          ? { settings: parseContainerSettings(entry.settings) }
+          : {}),
+        ...parseEventScripts(entry.event),
         items: parseItems(asArray(entry.item)),
       })
       continue
@@ -1179,29 +1401,7 @@ function parseItems(rawItems: unknown[]): CollectionNode[] {
 
     const request = parseRequest(entry.request)
     if (request) {
-      for (const event of asArray(entry.event)) {
-        if (!isObject(event) || !isObject(event.script)) continue
-        if (event.disabled === true) continue
-        const listen = asString(event.listen).toLowerCase()
-        const exec = event.script.exec
-        const source = Array.isArray(exec)
-          ? exec.map((line) => asString(line)).join('\n')
-          : asString(exec)
-        if (listen === 'prerequest') {
-          request.preRequestScript = [request.preRequestScript, source]
-            .filter(Boolean)
-            .join('\n')
-        }
-        if (
-          listen === 'test' ||
-          listen === 'preresponse' ||
-          listen === 'postresponse'
-        ) {
-          request.postResponseScript = [request.postResponseScript, source]
-            .filter(Boolean)
-            .join('\n')
-        }
-      }
+      Object.assign(request, parseEventScripts(entry.event))
       nodes.push({
         id: newPostmanId('req'),
         kind: 'request',
@@ -1230,6 +1430,11 @@ export function parsePostmanCollection(input: unknown): PostmanCollection {
       asString(info?.name, 'Imported collection').trim() || 'Imported collection',
     description: descriptionText(info?.description),
     variables: parseKeyValueArray(input.variable),
+    ...(input.auth !== undefined ? { auth: parseRequestAuth(input.auth) } : {}),
+    ...(parseContainerSettings(input.settings)
+      ? { settings: parseContainerSettings(input.settings) }
+      : {}),
+    ...parseEventScripts(input.event),
     items: parseItems(asArray(input.item)),
     createdAt: now,
     updatedAt: now,
@@ -1283,6 +1488,8 @@ function exportBody(body: HttpBody): Record<string, unknown> | undefined {
 
 function exportAuth(auth: HttpAuth): Record<string, unknown> {
   switch (auth.mode) {
+    case 'inherit':
+      return {}
     case 'none':
       return { type: 'noauth' }
     case 'bearer':
@@ -1320,7 +1527,11 @@ function exportRequest(request: HttpRequestDef): Record<string, unknown> {
       query: request.params.map(exportKeyValue),
     },
     ...(body ? { body } : {}),
-    auth: exportAuth(request.auth),
+    settings: request.settings,
+    inheritSettings: request.inheritSettings === true,
+    ...(request.auth.mode === 'inherit'
+      ? {}
+      : { auth: exportAuth(request.auth) }),
   }
 }
 
@@ -1329,39 +1540,58 @@ function exportNode(node: CollectionNode): Record<string, unknown> {
     return {
       name: node.name,
       ...(node.description ? { description: node.description } : {}),
+      ...(node.auth && node.auth.mode !== 'inherit'
+        ? { auth: exportAuth(node.auth) }
+        : {}),
+      ...(node.variables?.length
+        ? { variable: node.variables.map(exportKeyValue) }
+        : {}),
+      ...(node.settings ? { settings: node.settings } : {}),
+      ...exportEventScripts(node.preRequestScript, node.postResponseScript),
       item: node.items.map(exportNode),
     }
   }
+  const event = exportEventScripts(
+    node.request.preRequestScript,
+    node.request.postResponseScript,
+  ).event as Record<string, unknown>[] | undefined
+  return {
+    name: node.name,
+    request: exportRequest(node.request),
+    ...(event && event.length > 0 ? { event } : {}),
+    response: [],
+  }
+}
+
+function exportEventScripts(
+  preRequestScript?: string,
+  postResponseScript?: string,
+): { event?: Record<string, unknown>[] } {
   const event = [
-    ...(node.request.preRequestScript
+    ...(preRequestScript
       ? [
           {
             listen: 'prerequest',
             script: {
               type: 'text/javascript',
-              exec: node.request.preRequestScript.split('\n'),
+              exec: preRequestScript.split('\n'),
             },
           },
         ]
       : []),
-    ...(node.request.postResponseScript
-    ? [
-        {
-          listen: 'test',
-          script: {
-            type: 'text/javascript',
-            exec: node.request.postResponseScript.split('\n'),
+    ...(postResponseScript
+      ? [
+          {
+            listen: 'test',
+            script: {
+              type: 'text/javascript',
+              exec: postResponseScript.split('\n'),
+            },
           },
-        },
-      ]
-    : []),
+        ]
+      : []),
   ]
-  return {
-    name: node.name,
-    request: exportRequest(node.request),
-    ...(event.length > 0 ? { event } : {}),
-    response: [],
-  }
+  return event.length > 0 ? { event } : {}
 }
 
 /** Serialize a collection in the Postman Collection v2.1 format. */
@@ -1378,6 +1608,14 @@ export function exportPostmanCollection(
       schema:
         'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
     },
+    ...(collection.auth && collection.auth.mode !== 'inherit'
+      ? { auth: exportAuth(collection.auth) }
+      : {}),
+    ...(collection.settings ? { settings: collection.settings } : {}),
+    ...exportEventScripts(
+      collection.preRequestScript,
+      collection.postResponseScript,
+    ),
     item: collection.items.map(exportNode),
     variable: collection.variables.map(exportKeyValue),
   }
@@ -1387,12 +1625,47 @@ function cloneKeyValue(item: HttpKeyValue): HttpKeyValue {
   return { ...item, id: newPostmanId('kv') }
 }
 
+function cloneRequest(request: HttpRequestDef): HttpRequestDef {
+  let body: HttpBody
+  switch (request.body.mode) {
+    case 'none':
+    case 'raw':
+    case 'graphql':
+      body = { ...request.body }
+      break
+    case 'urlencoded':
+    case 'formdata':
+      body = {
+        ...request.body,
+        items: request.body.items.map(cloneKeyValue),
+      }
+      break
+  }
+  return {
+    ...request,
+    params: request.params.map(cloneKeyValue),
+    headers: request.headers.map(cloneKeyValue),
+    body,
+    auth: { ...request.auth },
+    settings: { ...request.settings },
+  }
+}
+
 function cloneNodes(nodes: CollectionNode[]): CollectionNode[] {
   return nodes.map((node) => {
     if (node.kind === 'folder') {
-      return { ...node, id: newPostmanId('fld'), items: cloneNodes(node.items) }
+      return {
+        ...node,
+        id: newPostmanId('fld'),
+        variables: (node.variables ?? []).map(cloneKeyValue),
+        items: cloneNodes(node.items),
+      }
     }
-    return { ...node, id: newPostmanId('req') }
+    return {
+      ...node,
+      id: newPostmanId('req'),
+      request: cloneRequest(node.request),
+    }
   })
 }
 

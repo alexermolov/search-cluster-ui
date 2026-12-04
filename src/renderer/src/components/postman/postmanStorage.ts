@@ -1,0 +1,152 @@
+import type {
+  HttpKeyValue,
+  HttpRequestDef,
+  HttpResponseData,
+} from "../../../../shared/postman";
+
+export interface PostmanEnvironment {
+  id: string;
+  name: string;
+  variables: HttpKeyValue[];
+}
+
+export interface PostmanCookie {
+  id: string;
+  domain: string;
+  path: string;
+  name: string;
+  value: string;
+  secure: boolean;
+  httpOnly: boolean;
+  expiresAt: number | null;
+  sameSite?: "strict" | "lax" | "none";
+}
+
+export interface PostmanHistoryEntry {
+  id: string;
+  at: number;
+  name: string;
+  request: HttpRequestDef;
+  response: HttpResponseData | null;
+  error: string | null;
+}
+
+const ENVIRONMENTS_KEY = "postman.environments";
+const ACTIVE_ENVIRONMENT_KEY = "postman.activeEnvironment";
+const COOKIES_KEY = "postman.cookies";
+const HISTORY_KEY = "postman.history";
+const MAX_HISTORY = 100;
+
+function newId(prefix: string): string {
+  try {
+    return `${prefix}_${crypto.randomUUID()}`;
+  } catch {
+    return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+  }
+}
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Storage is optional for short-lived browser state.
+  }
+}
+
+export function loadEnvironments(): PostmanEnvironment[] {
+  const value = readJson<unknown>(ENVIRONMENTS_KEY, []);
+  return Array.isArray(value) ? (value as PostmanEnvironment[]) : [];
+}
+
+export function saveEnvironments(environments: PostmanEnvironment[]): void {
+  writeJson(ENVIRONMENTS_KEY, environments);
+}
+
+export function loadActiveEnvironmentId(): string | null {
+  return readJson<string | null>(ACTIVE_ENVIRONMENT_KEY, null);
+}
+
+export function saveActiveEnvironmentId(id: string | null): void {
+  writeJson(ACTIVE_ENVIRONMENT_KEY, id);
+}
+
+export function createEnvironment(name: string): PostmanEnvironment {
+  return { id: newId("env"), name, variables: [] };
+}
+
+export function loadCookies(): PostmanCookie[] {
+  const value = readJson<unknown>(COOKIES_KEY, []);
+  if (!Array.isArray(value)) return [];
+  const now = Date.now();
+  return (value as PostmanCookie[]).filter(
+    (cookie) => cookie.expiresAt === null || cookie.expiresAt > now,
+  );
+}
+
+export function saveCookies(cookies: PostmanCookie[]): void {
+  writeJson(COOKIES_KEY, cookies);
+}
+
+export function createCookie(
+  domain: string,
+  name: string,
+  value: string,
+): PostmanCookie {
+  return {
+    id: newId("cookie"),
+    domain: domain.replace(/^\./, ""),
+    path: "/",
+    name,
+    value,
+    secure: false,
+    httpOnly: false,
+    expiresAt: null,
+  };
+}
+
+export function loadHistory(): PostmanHistoryEntry[] {
+  const value = readJson<unknown>(HISTORY_KEY, []);
+  return Array.isArray(value)
+    ? (value as PostmanHistoryEntry[]).slice(0, MAX_HISTORY)
+    : [];
+}
+
+export function pushHistory(
+  entry: Omit<PostmanHistoryEntry, "id" | "at">,
+): PostmanHistoryEntry[] {
+  const list = loadHistory();
+  const last = list[0];
+  if (
+    last &&
+    JSON.stringify(last.request) === JSON.stringify(entry.request) &&
+    last.error === entry.error &&
+    last.response?.status === entry.response?.status
+  ) {
+    return list;
+  }
+  const next = [
+    { ...entry, id: newId("history"), at: Date.now() },
+    ...list,
+  ].slice(0, MAX_HISTORY);
+  writeJson(HISTORY_KEY, next);
+  return next;
+}
+
+export function removeHistoryEntry(id: string): PostmanHistoryEntry[] {
+  const next = loadHistory().filter((entry) => entry.id !== id);
+  writeJson(HISTORY_KEY, next);
+  return next;
+}
+
+export function clearHistory(): void {
+  writeJson(HISTORY_KEY, []);
+}
