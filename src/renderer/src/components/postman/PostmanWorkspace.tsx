@@ -438,6 +438,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const [consoleOutput, setConsoleOutput] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
   const [curlOpen, setCurlOpen] = useState(false);
+  const [curlFormat, setCurlFormat] = useState<CurlFormat>("windows");
   const [variablesOpen, setVariablesOpen] = useState(false);
   const [environmentsOpen, setEnvironmentsOpen] = useState(false);
   const [cookiesOpen, setCookiesOpen] = useState(false);
@@ -1164,7 +1165,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     addToast("cURL imported as a new request");
   }
 
-  async function copyCurl(format: CurlFormat = "windows"): Promise<void> {
+  async function copyCurl(format: CurlFormat): Promise<void> {
     if (selectedItem === null) return;
     try {
       const request = requestWithContainerSettings(
@@ -1179,14 +1180,14 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
       );
       await api.copyText(toCurl(resolved.request, format));
       addToast(
-        `${format === "bash" ? "Bash" : "Windows"} cURL command copied to clipboard${unresolvedNote(resolved.unresolved)}`,
+        `${format === "bash" ? "Linux/macOS" : "Windows"} cURL command copied to clipboard${unresolvedNote(resolved.unresolved)}`,
       );
     } catch (error) {
       addToast(errorMessage(error), "error");
     }
   }
 
-  async function saveCurl(format: CurlFormat = "windows"): Promise<void> {
+  async function saveCurl(format: CurlFormat): Promise<void> {
     if (selectedItem === null) return;
     try {
       const request = requestWithContainerSettings(
@@ -1709,10 +1710,39 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
                   >
                     Rename
                   </button>
+                  <div
+                    className="postman-curl-format"
+                    role="group"
+                    aria-label="cURL format for export"
+                  >
+                    <button
+                      type="button"
+                      className={`postman-curl-format-btn${
+                        curlFormat === "windows" ? " active" : ""
+                      }`}
+                      title="Windows (cmd.exe)"
+                      onClick={() => setCurlFormat("windows")}
+                    >
+                      Windows
+                    </button>
+                    <button
+                      type="button"
+                      className={`postman-curl-format-btn${
+                        curlFormat === "bash" ? " active" : ""
+                      }`}
+                      title="Linux / macOS (bash)"
+                      onClick={() => setCurlFormat("bash")}
+                    >
+                      Linux
+                    </button>
+                  </div>
                   <button
                     type="button"
                     className="btn"
-                    onClick={() => void copyCurl()}
+                    title={`Copy cURL for ${
+                      curlFormat === "windows" ? "Windows" : "Linux/macOS"
+                    }`}
+                    onClick={() => void copyCurl(curlFormat)}
                   >
                     Copy cURL
                   </button>
@@ -1747,6 +1777,8 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
                 onSaveCurl={(format) => void saveCurl(format)}
                 onCopyCode={(language) => void copyCode(language)}
                 onSaveCode={(language) => void saveCode(language)}
+                curlFormat={curlFormat}
+                onCurlFormatChange={setCurlFormat}
               />
               <ResizeHandle
                 orientation="horizontal"

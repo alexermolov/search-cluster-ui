@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { basicSetup } from "codemirror";
 import { json } from "@codemirror/lang-json";
 import { oneDark } from "@codemirror/theme-one-dark";
@@ -11,8 +11,14 @@ import {
 import { autocompletion } from "@codemirror/autocomplete";
 import type { CompletionSource } from "@codemirror/autocomplete";
 import type { PostmanVariableScope } from "../../../shared/postman";
+import { previewVariable } from "../../../shared/postman";
 import { useApp } from "../store";
 import { variableContextMenuItems } from "./postman/VariableContextMenu";
+import {
+  VariableTooltip,
+  variableTokenAt,
+  type VariableTip,
+} from "./postman/VariableTooltip";
 
 interface Props {
   value: string;
@@ -49,6 +55,12 @@ export function JsonEditor({
   const lastValueRef = useRef(value);
   const theme = useApp((s) => s.theme);
   const themeCompartment = useRef(new Compartment());
+  const [hover, setHover] = useState<{
+    left: number;
+    top: number;
+    start: number;
+    tip: VariableTip;
+  } | null>(null);
 
   // Keep latest callbacks in refs so the editor is not rebuilt on every change.
   const onChangeRef = useRef(onChange);
@@ -106,8 +118,55 @@ export function JsonEditor({
           if (update.docChanged) {
             const text = update.state.doc.toString();
             lastValueRef.current = text;
+            setHover(null);
             onChangeRef.current(text);
           }
+        }),
+        EditorView.domEventHandlers({
+          mousemove(event, editorView) {
+            const scope = variableScopeRef.current;
+            const pos = editorView.posAtCoords({
+              x: event.clientX,
+              y: event.clientY,
+            });
+            if (!scope || pos === null) {
+              setHover(null);
+              return;
+            }
+            const line = editorView.state.doc.lineAt(pos);
+            const token = variableTokenAt(line.text, pos - line.from);
+            const preview =
+              token === null ? undefined : previewVariable(scope, token.name);
+            if (token === null || preview === undefined) {
+              setHover(null);
+              return;
+            }
+            const start = line.from + token.start;
+            const coords = editorView.coordsAtPos(start);
+            if (coords === null) {
+              setHover(null);
+              return;
+            }
+            setHover((previous) =>
+              previous !== null &&
+              previous.start === start &&
+              previous.tip.name === token.name
+                ? previous
+                : {
+                    left: coords.left,
+                    top: coords.bottom + 4,
+                    start,
+                    tip: {
+                      name: token.name,
+                      value: preview.value,
+                      dynamic: preview.dynamic,
+                    },
+                  },
+            );
+          },
+          mouseleave() {
+            setHover(null);
+          },
         }),
         Prec.highest(
           keymap.of([
@@ -156,10 +215,20 @@ export function JsonEditor({
   }, [value]);
 
   return (
-    <div
-      className={`cm-editor-wrap ${className ?? ""}`.trim()}
-      style={{ minHeight, ...style }}
-      ref={hostRef}
-    />
+    <>
+      <div
+        className={`cm-editor-wrap ${className ?? ""}`.trim()}
+        style={{ minHeight, ...style }}
+        ref={hostRef}
+      />
+      {hover !== null && (
+        <VariableTooltip
+          tip={hover.tip}
+          left={hover.left}
+          top={hover.top}
+          onDismiss={() => setHover(null)}
+        />
+      )}
+    </>
   );
 }

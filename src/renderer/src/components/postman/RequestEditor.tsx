@@ -51,6 +51,9 @@ interface Props {
   onSaveCurl: (format: CurlFormat) => void;
   onCopyCode: (language: CodeLanguage) => void;
   onSaveCode: (language: CodeLanguage) => void;
+  /** cURL export format shared with the workspace header. */
+  curlFormat: CurlFormat;
+  onCurlFormatChange: (format: CurlFormat) => void;
 }
 
 function defaultBodyFor(mode: HttpBody["mode"], current: HttpBody): HttpBody {
@@ -189,6 +192,8 @@ export function RequestEditor({
   onSaveCurl,
   onCopyCode,
   onSaveCode,
+  curlFormat,
+  onCurlFormatChange,
 }: Props) {
   const [tab, setTab] = useState<EditorTab>("params");
   const [urlDraft, setUrlDraft] = useState(() => buildUrl(request));
@@ -196,7 +201,6 @@ export function RequestEditor({
   useEffect(() => {
     if (!urlFocused) setUrlDraft(buildUrl(request));
   }, [request, urlFocused]);
-  const [curlFormat, setCurlFormat] = useState<CurlFormat>("windows");
   const [codeLanguage, setCodeLanguage] =
     useState<CodeLanguage>("javascript-fetch");
   const requestSettings = request.settings ?? {
@@ -784,7 +788,7 @@ export function RequestEditor({
                   className={`postman-curl-format-btn${
                     curlFormat === "windows" ? " active" : ""
                   }`}
-                  onClick={() => setCurlFormat("windows")}
+                  onClick={() => onCurlFormatChange("windows")}
                 >
                   Windows
                 </button>
@@ -793,9 +797,9 @@ export function RequestEditor({
                   className={`postman-curl-format-btn${
                     curlFormat === "bash" ? " active" : ""
                   }`}
-                  onClick={() => setCurlFormat("bash")}
+                  onClick={() => onCurlFormatChange("bash")}
                 >
-                  Bash
+                  Linux
                 </button>
               </div>
               <span className="muted">

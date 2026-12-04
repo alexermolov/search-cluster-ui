@@ -564,6 +564,34 @@ export function resolveVariables(
   return { text, unresolved: [...unresolved] }
 }
 
+/** Value shown when previewing a single `{{name}}` placeholder in the UI. */
+export interface VariablePreview {
+  /** Value with nested static placeholders expanded where possible. */
+  value: string
+  /** The name is a dynamic variable generated on each send. */
+  dynamic: boolean
+}
+
+/**
+ * Resolve a single `{{name}}` placeholder for UI previews such as hover
+ * tooltips. Returns `undefined` for names that no scope defines so callers
+ * can stay quiet instead of showing an empty popup.
+ */
+export function previewVariable(
+  scope: PostmanVariableScope,
+  name: string,
+): VariablePreview | undefined {
+  const trimmed = name.trim()
+  if (trimmed === '') return undefined
+  if (DYNAMIC_VARIABLE_SET.has(trimmed)) return { value: '', dynamic: true }
+  const raw = buildVariableMap(scope).get(trimmed)
+  if (raw === undefined) return undefined
+  return {
+    value: resolveVariables(raw, scope, { dynamic: false }).text,
+    dynamic: false,
+  }
+}
+
 /** Expand variables in every string field of a request definition. */
 export function resolveRequestVariables(
   request: HttpRequestDef,

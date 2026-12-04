@@ -4594,6 +4594,37 @@ button.dropdown-item {
     font-size: 10px;
 }
 
+.postman-variable-tooltip {
+    position: fixed;
+    z-index: 210;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    max-width: 340px;
+    padding: 6px 9px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-elevated);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    pointer-events: none;
+}
+
+.postman-variable-tooltip-name {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--accent);
+}
+
+.postman-variable-tooltip-value {
+    max-height: 200px;
+    overflow: hidden;
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 .postman-editor-tabs {
     display: flex;
     align-items: center;
@@ -4762,6 +4793,11 @@ button.dropdown-item {
 .postman-curl-format-btn.active {
     background: var(--bg-elevated);
     color: var(--text);
+}
+
+/* Keep the header format toggle aligned with the adjacent buttons. */
+.ws-actions .postman-curl-format-btn {
+    padding: 7px 12px;
 }
 
 /* Key/value editor */
