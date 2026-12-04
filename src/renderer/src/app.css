@@ -4235,8 +4235,32 @@ button.dropdown-item {
 .postman-main {
     flex: 1;
     min-height: 0;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+}
+
+/* ---------- Resizable split handles ---------- */
+
+.resize-handle {
+    flex-shrink: 0;
+    background: var(--border-soft);
+    transition: background 120ms ease;
+    touch-action: none;
+}
+
+.resize-handle-vertical {
+    width: 6px;
+    cursor: col-resize;
+}
+
+.resize-handle-horizontal {
+    height: 7px;
+    cursor: row-resize;
+}
+
+.resize-handle:hover,
+.resize-handle:focus-visible {
+    background: var(--accent);
+    outline: none;
 }
 
 .postman-empty {
@@ -4419,8 +4443,6 @@ button.dropdown-item {
     display: flex;
     flex-direction: column;
     min-height: 0;
-    flex: 1 1 55%;
-    border-bottom: 1px solid var(--border-soft);
 }
 
 .postman-request-bar {

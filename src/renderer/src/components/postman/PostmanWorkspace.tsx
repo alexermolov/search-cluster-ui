@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   CollectionNode,
   HttpKeyValue,
@@ -27,6 +27,7 @@ import { toCurl, type CurlFormat } from "../../../../shared/curl";
 import { api, errorMessage } from "../../api";
 import { addToast } from "../../toasts";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { ResizeHandle } from "../ResizeHandle";
 import { CollectionTree } from "./CollectionTree";
 import { CurlDialog } from "./CurlDialog";
 import { PromptDialog } from "./PromptDialog";
@@ -37,6 +38,12 @@ import { VariablesDialog } from "./VariablesDialog";
 
 const LAST_SELECTION_KEY = "postman.lastSelection";
 const SAVE_DEBOUNCE_MS = 500;
+const DEFAULT_SIDEBAR_WIDTH = 264;
+const MIN_SIDEBAR_WIDTH = 200;
+const MAX_SIDEBAR_WIDTH = 640;
+const DEFAULT_REQUEST_PCT = 55;
+const MIN_REQUEST_PCT = 20;
+const MAX_REQUEST_PCT = 80;
 
 interface PromptState {
   title: string;
@@ -179,6 +186,10 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const [variablesOpen, setVariablesOpen] = useState(false);
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
+  const [requestPct, setRequestPct] = useState(DEFAULT_REQUEST_PCT);
+
+  const postmanMainRef = useRef<HTMLDivElement>(null);
 
   const [globals, setGlobals] = useState<HttpKeyValue[]>([]);
   const collectionsRef = useRef<PostmanCollection[]>([]);
@@ -914,10 +925,33 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
    * Render
    **************************************************************************/
 
+  const resizeSidebar = useCallback((delta: number) => {
+    setSidebarWidth((width) =>
+      Math.min(
+        MAX_SIDEBAR_WIDTH,
+        Math.max(MIN_SIDEBAR_WIDTH, width + delta),
+      ),
+    );
+  }, []);
+
+  const resizeRequest = useCallback((delta: number) => {
+    const height = postmanMainRef.current?.clientHeight ?? 0;
+    if (height <= 0) return;
+    setRequestPct((pct) =>
+      Math.min(
+        MAX_REQUEST_PCT,
+        Math.max(MIN_REQUEST_PCT, pct + (delta / height) * 100),
+      ),
+    );
+  }, []);
+
   return (
     <>
       <div className="app">
-        <aside className="sidebar postman-sidebar">
+        <aside
+          className="sidebar postman-sidebar"
+          style={{ width: sidebarWidth }}
+        >
           <div className="sidebar-header">
             <span className="logo">✦</span> Postman
             <span className="spacer" />
@@ -987,6 +1021,13 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
           </div>
         </aside>
 
+        <ResizeHandle
+          orientation="vertical"
+          label="Resize collections panel"
+          onResize={resizeSidebar}
+          onReset={() => setSidebarWidth(DEFAULT_SIDEBAR_WIDTH)}
+        />
+
         <main className="workspace postman-workspace">
           <header className="ws-header">
             <div className="ws-header-title">
@@ -1031,7 +1072,13 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
               <div className="empty-title">Loading collections…</div>
             </div>
           ) : selectedItem !== null && selectedCollection !== null ? (
-            <div className="postman-main">
+            <div
+              className="postman-main"
+              ref={postmanMainRef}
+              style={{
+                gridTemplateRows: `minmax(0, ${requestPct}%) 7px minmax(0, 1fr)`,
+              }}
+            >
               <RequestEditor
                 request={selectedItem.request}
                 variables={variableScope}
@@ -1042,6 +1089,12 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
                 onImportCurl={() => setCurlOpen(true)}
                 onCopyCurl={(format) => void copyCurl(format)}
                 onSaveCurl={(format) => void saveCurl(format)}
+              />
+              <ResizeHandle
+                orientation="horizontal"
+                label="Resize request and response panels"
+                onResize={resizeRequest}
+                onReset={() => setRequestPct(DEFAULT_REQUEST_PCT)}
               />
               <ResponsePanel
                 response={response}
