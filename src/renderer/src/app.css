@@ -4224,12 +4224,65 @@ button.dropdown-item {
     gap: 8px;
 }
 
+.postman-sidebar .sidebar-header {
+    flex-wrap: wrap;
+    min-width: 0;
+    overflow: visible;
+}
+
+.postman-sidebar-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 2px;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.postman-sidebar-actions .icon-btn {
+    flex: 0 0 auto;
+    min-height: 26px;
+}
+
 .postman-collections {
     gap: 2px;
 }
 
 .postman-workspace {
     min-height: 0;
+}
+
+.postman-workspace .ws-header {
+    min-width: 0;
+}
+
+.postman-workspace .ws-header-title {
+    min-width: 0;
+    flex: 1;
+}
+
+.postman-workspace .ws-actions {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.postman-workspace .ws-actions > .btn,
+.postman-workspace .ws-actions > .input,
+.postman-workspace .ws-actions > .postman-curl-format {
+    min-height: 32px;
+}
+
+.postman-workspace .ws-actions > .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+}
+
+.postman-workspace .ws-actions > .input {
+    height: 32px;
 }
 
 .postman-main {
@@ -4722,7 +4775,21 @@ button.dropdown-item {
 .postman-body-toolbar {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
+}
+
+.postman-body-toolbar > .btn,
+.postman-body-toolbar > .input,
+.postman-body-toolbar > .postman-curl-format {
+    min-height: 32px;
+}
+
+.postman-body-toolbar > .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
 }
 
 .postman-body-mode,
@@ -4771,12 +4838,14 @@ button.dropdown-item {
 
 .postman-curl-format {
     display: inline-flex;
+    align-items: stretch;
     border: 1px solid var(--border);
     border-radius: 6px;
     overflow: hidden;
 }
 
 .postman-curl-format-btn {
+    min-height: 30px;
     padding: 5px 10px;
     border: none;
     background: none;
@@ -4788,6 +4857,10 @@ button.dropdown-item {
 
 .postman-curl-format-btn:hover {
     color: var(--text);
+}
+
+.postman-curl-format-btn + .postman-curl-format-btn {
+    border-left: 1px solid var(--border);
 }
 
 .postman-curl-format-btn.active {
@@ -5205,6 +5278,16 @@ button.dropdown-item {
 }
 
 @media (max-width: 850px) {
+    .postman-workspace .ws-header {
+        align-items: flex-start;
+        flex-wrap: wrap;
+    }
+
+    .postman-workspace .ws-actions {
+        width: 100%;
+        justify-content: flex-start;
+    }
+
     .postman-curl-modal {
         width: calc(100vw - 48px);
     }

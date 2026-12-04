@@ -1563,46 +1563,48 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
           <div className="sidebar-header">
             <span className="logo">✦</span> Postman
             <span className="spacer" />
-            <button
-              type="button"
-              className="icon-btn"
-              title="Global & collection variables"
-              onClick={() => setVariablesOpen(true)}
-            >
-              {"{ }"}
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              title="Environments"
-              onClick={() => setEnvironmentsOpen(true)}
-            >
-              ENV
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              title="Cookies"
-              onClick={() => setCookiesOpen(true)}
-            >
-              Cookie
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              title="History"
-              onClick={() => setHistoryOpen(true)}
-            >
-              History
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              title="Back to product picker"
-              onClick={onClose}
-            >
-              ←
-            </button>
+            <div className="postman-sidebar-actions">
+              <button
+                type="button"
+                className="icon-btn"
+                title="Global & collection variables"
+                onClick={() => setVariablesOpen(true)}
+              >
+                {"{ }"}
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                title="Environments"
+                onClick={() => setEnvironmentsOpen(true)}
+              >
+                ENV
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                title="Cookies"
+                onClick={() => setCookiesOpen(true)}
+              >
+                Cookie
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                title="History"
+                onClick={() => setHistoryOpen(true)}
+              >
+                History
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                title="Back to product picker"
+                onClick={onClose}
+              >
+                ←
+              </button>
+            </div>
           </div>
 
           <div className="product-row">
