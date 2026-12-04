@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CommandPalette } from "./components/CommandPalette";
 import { ConnectionForm } from "./components/ConnectionForm";
 import { KafkaWorkspace } from "./components/KafkaWorkspace";
+import { PostmanWorkspace } from "./components/postman/PostmanWorkspace";
 import { RedisWorkspace } from "./components/RedisWorkspace";
 import { Sidebar } from "./components/Sidebar";
 import { ToastContainer } from "./components/ToastContainer";
@@ -12,9 +13,9 @@ import { useApp } from "./store";
 export function App() {
   const init = useApp((s) => s.init);
   const editor = useApp((s) => s.editor);
-  const [mode, setMode] = useState<"picker" | "search" | "kafka" | "redis">(
-    "picker",
-  );
+  const [mode, setMode] = useState<
+    "picker" | "search" | "kafka" | "redis" | "postman"
+  >("picker");
   const [toolsOpen, setToolsOpen] = useState(false);
   const appVersion = (import.meta.env.VITE_APP_VERSION as string) ?? "";
 
@@ -80,7 +81,10 @@ export function App() {
                   Open Kafka browser <span aria-hidden="true">→</span>
                 </span>
               </button>
-              <button className="product-card" onClick={() => setMode("redis")}>
+              <button
+                className="product-card"
+                onClick={() => setMode("redis")}
+              >
                 <span
                   className="product-card-icon redis-icon"
                   aria-hidden="true"
@@ -94,6 +98,25 @@ export function App() {
                 </span>
                 <span className="product-card-action">
                   Open Redis browser <span aria-hidden="true">→</span>
+                </span>
+              </button>
+              <button
+                className="product-card"
+                onClick={() => setMode("postman")}
+              >
+                <span
+                  className="product-card-icon postman-icon"
+                  aria-hidden="true"
+                >
+                  ✈
+                </span>
+                <span className="product-card-title">Postman</span>
+                <span className="product-card-description">
+                  Build, send, and organise HTTP requests in reusable
+                  collections.
+                </span>
+                <span className="product-card-action">
+                  Open API client <span aria-hidden="true">→</span>
                 </span>
               </button>
             </div>
@@ -117,6 +140,13 @@ export function App() {
     return (
       <>
         <RedisWorkspace onClose={() => setMode("picker")} />
+        <ToastContainer />
+      </>
+    );
+  if (mode === "postman")
+    return (
+      <>
+        <PostmanWorkspace onClose={() => setMode("picker")} />
         <ToastContainer />
       </>
     );

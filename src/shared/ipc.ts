@@ -34,6 +34,11 @@ import type {
   StoredRedisConnection,
 } from './types'
 import type { KafkaConnectionInput } from './types'
+import type {
+  HttpRequestDef,
+  HttpResponseData,
+  PostmanCollection,
+} from './postman'
 
 /**
  * Single source of truth for the IPC surface: channel names + the typed API
@@ -131,6 +136,14 @@ export const IPC = {
   RedisConnectionsImport: 'redis:connections-import',
   AllConnectionsExport: 'connections:all-export',
   AllConnectionsImport: 'connections:all-import',
+  PostmanCollectionsList: 'postman:collections-list',
+  PostmanCollectionSave: 'postman:collection-save',
+  PostmanCollectionDelete: 'postman:collection-delete',
+  PostmanCollectionsImport: 'postman:collections-import',
+  PostmanCollectionExport: 'postman:collection-export',
+  PostmanRequestSend: 'postman:request-send',
+  PostmanCopyText: 'postman:copy-text',
+  PostmanCurlSave: 'postman:curl-save',
 } as const
 
 /** Payload shape for creating or updating a connection. */
@@ -477,6 +490,21 @@ export interface ElectronApi {
     kafka: StoredKafkaConnection[]
     redis: StoredRedisConnection[]
   }>
+  listPostmanCollections(): Promise<PostmanCollection[]>
+  savePostmanCollection(collection: PostmanCollection): Promise<PostmanCollection>
+  deletePostmanCollection(id: string): Promise<void>
+  /** Open a Postman collection file and persist the imported collection(s). */
+  importPostmanCollections(): Promise<PostmanCollection[]>
+  /** Save one collection as a Postman Collection v2.1 JSON file. */
+  exportPostmanCollection(id: string): Promise<string | null>
+  sendPostmanRequest(
+    request: HttpRequestDef,
+    requestId?: string,
+  ): Promise<HttpResponseData>
+  /** Copy arbitrary text to the OS clipboard (used for cURL export). */
+  copyText(text: string): Promise<void>
+  /** Save a generated cURL command to a text file chosen by the user. */
+  savePostmanCurl(defaultName: string, content: string): Promise<string | null>
 }
 
 declare global {

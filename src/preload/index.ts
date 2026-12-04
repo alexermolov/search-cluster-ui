@@ -170,6 +170,20 @@ const api: ElectronApi = {
     ipcRenderer.invoke(IPC.RedisConnectionsImport),
   exportAllConnections: () => ipcRenderer.invoke(IPC.AllConnectionsExport),
   importAllConnections: () => ipcRenderer.invoke(IPC.AllConnectionsImport),
+  listPostmanCollections: () => ipcRenderer.invoke(IPC.PostmanCollectionsList),
+  savePostmanCollection: (collection) =>
+    ipcRenderer.invoke(IPC.PostmanCollectionSave, collection),
+  deletePostmanCollection: (id) =>
+    ipcRenderer.invoke(IPC.PostmanCollectionDelete, id),
+  importPostmanCollections: () =>
+    ipcRenderer.invoke(IPC.PostmanCollectionsImport),
+  exportPostmanCollection: (id) =>
+    ipcRenderer.invoke(IPC.PostmanCollectionExport, id),
+  sendPostmanRequest: (request, requestId) =>
+    ipcRenderer.invoke(IPC.PostmanRequestSend, request, requestId),
+  copyText: (text) => ipcRenderer.invoke(IPC.PostmanCopyText, text),
+  savePostmanCurl: (defaultName, content) =>
+    ipcRenderer.invoke(IPC.PostmanCurlSave, defaultName, content),
 }
 
 contextBridge.exposeInMainWorld('api', api)

@@ -4,6 +4,7 @@ import { registerIpcHandlers } from './ipc'
 import { ConnectionStore } from './store/connections'
 import { KafkaConnectionStore } from './store/kafka-connections'
 import { RedisConnectionStore } from './store/redis-connections'
+import { PostmanCollectionStore } from './store/postman'
 import { disconnectRedisClients } from './redis'
 
 // Set by scripts/dev.mjs when running against the Vite dev server.
@@ -44,6 +45,7 @@ app.whenReady().then(() => {
     new ConnectionStore(),
     new KafkaConnectionStore(),
     new RedisConnectionStore(),
+    new PostmanCollectionStore(),
   )
 
   createMainWindow()

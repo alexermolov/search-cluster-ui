@@ -1,0 +1,857 @@
+import { useEffect, useRef, useState } from "react";
+import type {
+  CollectionNode,
+  HttpRequestDef,
+  HttpResponseData,
+  PendingRequestRef,
+  PostmanCollection,
+} from "../../../../shared/postman";
+import {
+  createPostmanCollection,
+  findNode,
+  findRequestInCollections,
+  findRequestItem,
+  flattenRequests,
+  insertNode,
+  makeFolder,
+  makeRequestItem,
+  mapRequestItem,
+  removeNode,
+  renameNode,
+} from "../../../../shared/postman";
+import { toCurl, type CurlFormat } from "../../../../shared/curl";
+import { api, errorMessage } from "../../api";
+import { addToast } from "../../toasts";
+import { ConfirmDialog } from "../ConfirmDialog";
+import { CollectionTree } from "./CollectionTree";
+import { CurlDialog } from "./CurlDialog";
+import { PromptDialog } from "./PromptDialog";
+import { RequestEditor } from "./RequestEditor";
+import { ResponsePanel } from "./ResponsePanel";
+
+const LAST_SELECTION_KEY = "postman.lastSelection";
+const SAVE_DEBOUNCE_MS = 500;
+
+interface PromptState {
+  title: string;
+  label: string;
+  initialValue: string;
+  confirmLabel?: string;
+  onConfirm: (value: string) => void;
+}
+
+interface ConfirmState {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void;
+}
+
+function readLastSelection(): PendingRequestRef | null {
+  try {
+    const raw = localStorage.getItem(LAST_SELECTION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingRequestRef>;
+    if (
+      typeof parsed.collectionId === "string" &&
+      typeof parsed.requestId === "string"
+    ) {
+      return {
+        collectionId: parsed.collectionId,
+        requestId: parsed.requestId,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLastSelection(selection: PendingRequestRef | null): void {
+  try {
+    if (selection) {
+      localStorage.setItem(LAST_SELECTION_KEY, JSON.stringify(selection));
+    } else {
+      localStorage.removeItem(LAST_SELECTION_KEY);
+    }
+  } catch {
+    // Private mode etc. — selection just won't persist.
+  }
+}
+
+function collectFolderIds(nodes: CollectionNode[], result: string[]): void {
+  for (const node of nodes) {
+    if (node.kind === "folder") {
+      result.push(node.id);
+      collectFolderIds(node.items, result);
+    }
+  }
+}
+
+function allFolderIds(collections: PostmanCollection[]): string[] {
+  const ids: string[] = [];
+  for (const collection of collections) collectFolderIds(collection.items, ids);
+  return ids;
+}
+
+function safeFileName(name: string): string {
+  const cleaned = name
+    .replace(/[\\/:*?"<>|]+/g, "_")
+    .trim()
+    .slice(0, 80);
+  return cleaned === "" ? "request" : cleaned;
+}
+
+export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
+  const [collections, setCollections] = useState<PostmanCollection[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [activeCollectionId, setActiveCollectionId] = useState<string | null>(
+    null,
+  );
+  const [selected, setSelected] = useState<PendingRequestRef | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [response, setResponse] = useState<HttpResponseData | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [curlOpen, setCurlOpen] = useState(false);
+  const [prompt, setPrompt] = useState<PromptState | null>(null);
+  const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+
+  const collectionsRef = useRef<PostmanCollection[]>([]);
+  const selectedRef = useRef<PendingRequestRef | null>(null);
+  const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const dirtyCollections = useRef(new Set<string>());
+  const activeSendId = useRef<string | null>(null);
+  const sendCounter = useRef(0);
+
+  selectedRef.current = selected;
+
+  const activeCollection =
+    activeCollectionId !== null
+      ? collections.find((collection) => collection.id === activeCollectionId) ??
+        null
+      : null;
+  const selectedCollection =
+    selected !== null
+      ? collections.find(
+          (collection) => collection.id === selected.collectionId,
+        ) ?? null
+      : null;
+  const selectedItem =
+    selected !== null && selectedCollection !== null
+      ? findRequestItem(selectedCollection.items, selected.requestId)
+      : null;
+
+  /**************************************************************************
+   * Persistence
+   **************************************************************************/
+
+  function commit(next: PostmanCollection[]): void {
+    collectionsRef.current = next;
+    setCollections(next);
+  }
+
+  async function flushCollection(id: string): Promise<void> {
+    const collection = collectionsRef.current.find(
+      (candidate) => candidate.id === id,
+    );
+    dirtyCollections.current.delete(id);
+    if (!collection) return;
+    try {
+      await api.savePostmanCollection(collection);
+    } catch (error) {
+      addToast(
+        `Failed to save "${collection.name}": ${errorMessage(error)}`,
+        "error",
+      );
+    }
+  }
+
+  function schedulePersist(id: string): void {
+    dirtyCollections.current.add(id);
+    const existing = saveTimers.current.get(id);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(() => {
+      saveTimers.current.delete(id);
+      void flushCollection(id);
+    }, SAVE_DEBOUNCE_MS);
+    saveTimers.current.set(id, timer);
+  }
+
+  function replaceCollection(updated: PostmanCollection): void {
+    commit(
+      collectionsRef.current.map((collection) =>
+        collection.id === updated.id ? updated : collection,
+      ),
+    );
+    schedulePersist(updated.id);
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const list = await api.listPostmanCollections();
+        if (cancelled) return;
+        collectionsRef.current = list;
+        setCollections(list);
+        setExpanded((previous) => {
+          const next = new Set(previous);
+          for (const id of allFolderIds(list)) next.add(id);
+          return next;
+        });
+
+        const last = readLastSelection();
+        const restored = last
+          ? findRequestInCollections(list, last.requestId)
+          : null;
+        if (restored) {
+          setActiveCollectionId(restored.collection.id);
+          setSelected({
+            collectionId: restored.collection.id,
+            requestId: restored.item.id,
+          });
+        } else if (list.length > 0) {
+          setActiveCollectionId(list[0].id);
+          const first = flattenRequests(list[0].items)[0];
+          if (first) {
+            setSelected({ collectionId: list[0].id, requestId: first.id });
+          }
+        }
+      } catch (error) {
+        addToast(
+          `Failed to load Postman collections: ${errorMessage(error)}`,
+          "error",
+        );
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Persist any debounced edits when the mode is closed.
+  useEffect(() => {
+    const timers = saveTimers.current;
+    const dirty = dirtyCollections.current;
+    return () => {
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+      for (const id of dirty) {
+        const collection = collectionsRef.current.find(
+          (candidate) => candidate.id === id,
+        );
+        if (collection) {
+          void api.savePostmanCollection(collection).catch(() => undefined);
+        }
+      }
+      dirty.clear();
+    };
+  }, []);
+
+  /**************************************************************************
+   * Selection helpers
+   **************************************************************************/
+
+  function cancelSend(): void {
+    const id = activeSendId.current;
+    if (id !== null) {
+      api.cancelRequest(id);
+      activeSendId.current = null;
+      setSending(false);
+    }
+  }
+
+  function clearSelection(): void {
+    cancelSend();
+    setSelected(null);
+    setResponse(null);
+    setSendError(null);
+    writeLastSelection(null);
+  }
+
+  function selectRequest(collectionId: string, requestId: string): void {
+    cancelSend();
+    setActiveCollectionId(collectionId);
+    setSelected({ collectionId, requestId });
+    setResponse(null);
+    setSendError(null);
+    writeLastSelection({ collectionId, requestId });
+  }
+
+  function selectCollection(collectionId: string): void {
+    setActiveCollectionId(collectionId);
+    const collection = collectionsRef.current.find(
+      (candidate) => candidate.id === collectionId,
+    );
+    const stillValid =
+      selected !== null &&
+      selected.collectionId === collectionId &&
+      collection !== undefined &&
+      findRequestItem(collection.items, selected.requestId) !== null;
+    if (stillValid) return;
+    const first = collection ? flattenRequests(collection.items)[0] : null;
+    if (first) selectRequest(collectionId, first.id);
+    else clearSelection();
+  }
+
+  function toggleFolder(folderId: string): void {
+    setExpanded((previous) => {
+      const next = new Set(previous);
+      if (next.has(folderId)) next.delete(folderId);
+      else next.add(folderId);
+      return next;
+    });
+  }
+
+  /**************************************************************************
+   * Editing
+   **************************************************************************/
+
+  function updateSelectedRequest(
+    updater: (request: HttpRequestDef) => HttpRequestDef,
+  ): void {
+    if (selected === null) return;
+    const collection = collectionsRef.current.find(
+      (candidate) => candidate.id === selected.collectionId,
+    );
+    if (!collection) return;
+    const existing = findRequestItem(collection.items, selected.requestId);
+    if (!existing) return;
+    const updatedItem = {
+      ...existing,
+      request: updater(existing.request),
+    };
+    replaceCollection({
+      ...collection,
+      items: mapRequestItem(
+        collection.items,
+        selected.requestId,
+        () => updatedItem,
+      ),
+      updatedAt: Date.now(),
+    });
+  }
+
+  function patchRequest(patch: Partial<HttpRequestDef>): void {
+    updateSelectedRequest((request) => ({ ...request, ...patch }));
+  }
+
+  function ensureActiveCollection(): PostmanCollection {
+    const existing =
+      collectionsRef.current.find(
+        (collection) => collection.id === activeCollectionId,
+      ) ?? collectionsRef.current[0];
+    if (existing) return existing;
+    const created = createPostmanCollection("My Collection");
+    commit([...collectionsRef.current, created]);
+    setActiveCollectionId(created.id);
+    schedulePersist(created.id);
+    return created;
+  }
+
+  function addRequest(
+    collectionId: string,
+    parentId: string | null,
+  ): void {
+    const collection = collectionsRef.current.find(
+      (candidate) => candidate.id === collectionId,
+    );
+    if (!collection) return;
+    const item = makeRequestItem("New Request");
+    replaceCollection({
+      ...collection,
+      items: insertNode(collection.items, parentId, item),
+      updatedAt: Date.now(),
+    });
+    if (parentId !== null) {
+      setExpanded((previous) => new Set(previous).add(parentId));
+    }
+    selectRequest(collectionId, item.id);
+  }
+
+  function addFolder(collectionId: string, parentId: string | null): void {
+    const collection = collectionsRef.current.find(
+      (candidate) => candidate.id === collectionId,
+    );
+    if (!collection) return;
+    const folder = makeFolder("New Folder");
+    replaceCollection({
+      ...collection,
+      items: insertNode(collection.items, parentId, folder),
+      updatedAt: Date.now(),
+    });
+    setExpanded((previous) => {
+      const next = new Set(previous);
+      next.add(folder.id);
+      if (parentId !== null) next.add(parentId);
+      return next;
+    });
+  }
+
+  function newRequest(): void {
+    const collection = ensureActiveCollection();
+    addRequest(collection.id, null);
+  }
+
+  function newCollection(): void {
+    setPrompt({
+      title: "New collection",
+      label: "Collection name",
+      initialValue: "Untitled Collection",
+      confirmLabel: "Create",
+      onConfirm: (name) => {
+        const collection = createPostmanCollection(name);
+        commit([...collectionsRef.current, collection]);
+        setActiveCollectionId(collection.id);
+        schedulePersist(collection.id);
+        addToast(`Collection "${name}" created`);
+      },
+    });
+  }
+
+  function promptRenameCollection(collectionId: string): void {
+    const collection = collectionsRef.current.find(
+      (candidate) => candidate.id === collectionId,
+    );
+    if (!collection) return;
+    setPrompt({
+      title: "Rename collection",
+      label: "Collection name",
+      initialValue: collection.name,
+      onConfirm: (name) => {
+        replaceCollection({
+          ...collection,
+          name,
+          updatedAt: Date.now(),
+        });
+      },
+    });
+  }
+
+  function promptRenameNode(collectionId: string, nodeId: string): void {
+    const collection = collectionsRef.current.find(
+      (candidate) => candidate.id === collectionId,
+    );
+    if (!collection) return;
+    const node = findNode(collection.items, nodeId);
+    if (!node) return;
+    setPrompt({
+      title: node.kind === "folder" ? "Rename folder" : "Rename request",
+      label: node.kind === "folder" ? "Folder name" : "Request name",
+      initialValue: node.name,
+      onConfirm: (name) => {
+        replaceCollection({
+          ...collection,
+          items: renameNode(collection.items, nodeId, name),
+          updatedAt: Date.now(),
+        });
+      },
+    });
+  }
+
+  function promptRenameSelected(): void {
+    if (selected === null || selectedItem === null) return;
+    promptRenameNode(selected.collectionId, selectedItem.id);
+  }
+
+  function deleteNode(collectionId: string, nodeId: string): void {
+    const collection = collectionsRef.current.find(
+      (candidate) => candidate.id === collectionId,
+    );
+    if (!collection) return;
+    const node = findNode(collection.items, nodeId);
+    if (!node) return;
+    const what =
+      node.kind === "folder" ? `folder "${node.name}"` : `request "${node.name}"`;
+    setConfirm({
+      title: "Delete",
+      message: `Delete ${what}? This cannot be undone.`,
+      confirmLabel: "Delete",
+      danger: true,
+      onConfirm: () => {
+        const updated: PostmanCollection = {
+          ...collection,
+          items: removeNode(collection.items, nodeId),
+          updatedAt: Date.now(),
+        };
+        replaceCollection(updated);
+        if (
+          selected !== null &&
+          selected.collectionId === collectionId &&
+          findRequestItem(updated.items, selected.requestId) === null
+        ) {
+          clearSelection();
+        }
+      },
+    });
+  }
+
+  function deleteCollection(collectionId: string): void {
+    const collection = collectionsRef.current.find(
+      (candidate) => candidate.id === collectionId,
+    );
+    if (!collection) return;
+    setConfirm({
+      title: "Delete collection",
+      message: `Delete "${collection.name}" and every request inside it? This cannot be undone.`,
+      confirmLabel: "Delete",
+      danger: true,
+      onConfirm: () => {
+        const timer = saveTimers.current.get(collectionId);
+        if (timer) clearTimeout(timer);
+        saveTimers.current.delete(collectionId);
+        dirtyCollections.current.delete(collectionId);
+
+        const next = collectionsRef.current.filter(
+          (candidate) => candidate.id !== collectionId,
+        );
+        commit(next);
+        void api
+          .deletePostmanCollection(collectionId)
+          .catch((error) =>
+            addToast(
+              `Failed to delete collection: ${errorMessage(error)}`,
+              "error",
+            ),
+          );
+
+        if (selected !== null && selected.collectionId === collectionId) {
+          clearSelection();
+        }
+        if (activeCollectionId === collectionId) {
+          setActiveCollectionId(next[0]?.id ?? null);
+        }
+        addToast(`Collection "${collection.name}" deleted`);
+      },
+    });
+  }
+
+  /**************************************************************************
+   * Import / export
+   **************************************************************************/
+
+  async function importCollections(): Promise<void> {
+    try {
+      const imported = await api.importPostmanCollections();
+      if (imported.length === 0) return;
+      commit([...collectionsRef.current, ...imported]);
+      setExpanded((previous) => {
+        const next = new Set(previous);
+        for (const id of allFolderIds(imported)) next.add(id);
+        return next;
+      });
+      const firstCollection = imported[0];
+      setActiveCollectionId(firstCollection.id);
+      const firstRequest = flattenRequests(firstCollection.items)[0];
+      if (firstRequest) {
+        selectRequest(firstCollection.id, firstRequest.id);
+      }
+      addToast(
+        `Imported ${imported.length} collection${imported.length === 1 ? "" : "s"}`,
+      );
+    } catch (error) {
+      addToast(`Import failed: ${errorMessage(error)}`, "error");
+    }
+  }
+
+  async function exportCollection(collectionId: string): Promise<void> {
+    try {
+      const filePath = await api.exportPostmanCollection(collectionId);
+      if (filePath) addToast(`Collection exported to ${filePath}`);
+    } catch (error) {
+      addToast(`Export failed: ${errorMessage(error)}`, "error");
+    }
+  }
+
+  function importCurl(request: HttpRequestDef): void {
+    if (selectedItem !== null) {
+      updateSelectedRequest(() => request);
+      setResponse(null);
+      setSendError(null);
+      addToast("cURL imported into the current request");
+      return;
+    }
+    const collection = ensureActiveCollection();
+    const item = makeRequestItem("Imported cURL", request);
+    replaceCollection({
+      ...collection,
+      items: insertNode(collection.items, null, item),
+      updatedAt: Date.now(),
+    });
+    selectRequest(collection.id, item.id);
+    addToast("cURL imported as a new request");
+  }
+
+  async function copyCurl(format: CurlFormat = "windows"): Promise<void> {
+    if (selectedItem === null) return;
+    try {
+      await api.copyText(toCurl(selectedItem.request, format));
+      addToast(
+        `${format === "bash" ? "Bash" : "Windows"} cURL command copied to clipboard`,
+      );
+    } catch (error) {
+      addToast(errorMessage(error), "error");
+    }
+  }
+
+  async function saveCurl(format: CurlFormat = "windows"): Promise<void> {
+    if (selectedItem === null) return;
+    try {
+      const filePath = await api.savePostmanCurl(
+        `${safeFileName(selectedItem.name)}.curl.txt`,
+        toCurl(selectedItem.request, format),
+      );
+      if (filePath) addToast(`cURL command saved to ${filePath}`);
+    } catch (error) {
+      addToast(errorMessage(error), "error");
+    }
+  }
+
+  /**************************************************************************
+   * Sending
+   **************************************************************************/
+
+  async function send(): Promise<void> {
+    const item = selectedItem;
+    const selection = selected;
+    if (item === null || selection === null || sending) return;
+
+    const sendId = `postman-${++sendCounter.current}`;
+    activeSendId.current = sendId;
+    setSending(true);
+    setSendError(null);
+    setResponse(null);
+
+    try {
+      const result = await api.sendPostmanRequest(item.request, sendId);
+      if (activeSendId.current !== sendId) return;
+      if (selectedRef.current?.requestId !== selection.requestId) return;
+      setResponse(result);
+    } catch (error) {
+      if (activeSendId.current !== sendId) return;
+      if (error instanceof Error && error.name === "AbortError") return;
+      setSendError(errorMessage(error));
+    } finally {
+      if (activeSendId.current === sendId) {
+        activeSendId.current = null;
+        setSending(false);
+      }
+    }
+  }
+
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  const dialogOpenRef = useRef(false);
+  dialogOpenRef.current = curlOpen || prompt !== null || confirm !== null;
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent): void {
+      if (dialogOpenRef.current) return;
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        void sendRef.current();
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  /**************************************************************************
+   * Render
+   **************************************************************************/
+
+  return (
+    <>
+      <div className="app">
+        <aside className="sidebar postman-sidebar">
+          <div className="sidebar-header">
+            <span className="logo">✦</span> Postman
+            <span className="spacer" />
+            <button
+              type="button"
+              className="icon-btn"
+              title="Back to product picker"
+              onClick={onClose}
+            >
+              ←
+            </button>
+          </div>
+
+          <div className="product-row">
+            <button
+              type="button"
+              className="btn btn-primary btn-block"
+              onClick={newRequest}
+            >
+              + New request
+            </button>
+          </div>
+          <div className="product-row">
+            <button type="button" className="btn btn-block" onClick={newCollection}>
+              New collection
+            </button>
+            <button
+              type="button"
+              className="btn"
+              title="Import Postman collection"
+              onClick={() => void importCollections()}
+            >
+              Import
+            </button>
+          </div>
+
+          <div className="sidebar-label">Collections</div>
+          <div className="conn-list postman-collections">
+            {loading ? (
+              <div className="conn-empty">Loading…</div>
+            ) : (
+              <CollectionTree
+                collections={collections}
+                activeCollectionId={activeCollectionId}
+                selectedRequestId={selected?.requestId ?? null}
+                expanded={expanded}
+                onSelectCollection={selectCollection}
+                onSelectRequest={selectRequest}
+                onToggleFolder={toggleFolder}
+                onAddRequest={addRequest}
+                onAddFolder={addFolder}
+                onRenameCollection={promptRenameCollection}
+                onRenameNode={promptRenameNode}
+                onDeleteCollection={deleteCollection}
+                onDeleteNode={deleteNode}
+                onExportCollection={(id) => void exportCollection(id)}
+              />
+            )}
+          </div>
+        </aside>
+
+        <main className="workspace postman-workspace">
+          <header className="ws-header">
+            <div className="ws-header-title">
+              <h1 className="ws-title">{selectedItem?.name ?? "Postman"}</h1>
+              <div className="ws-sub">
+                {selectedItem !== null && selectedCollection !== null
+                  ? `${selectedCollection.name} · ${selectedItem.request.method} ${selectedItem.request.url || "no URL"}`
+                  : "Compose HTTP requests, keep them in collections, and exchange Postman or cURL formats."}
+              </div>
+            </div>
+            <div className="ws-actions">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setCurlOpen(true)}
+              >
+                Import cURL
+              </button>
+              {selectedItem !== null && (
+                <>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={promptRenameSelected}
+                  >
+                    Rename
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void copyCurl()}
+                  >
+                    Copy cURL
+                  </button>
+                </>
+              )}
+            </div>
+          </header>
+
+          {loading ? (
+            <div className="empty-state postman-empty">
+              <div className="empty-title">Loading collections…</div>
+            </div>
+          ) : selectedItem !== null && selectedCollection !== null ? (
+            <div className="postman-main">
+              <RequestEditor
+                request={selectedItem.request}
+                onChange={patchRequest}
+                onSend={() => void send()}
+                onCancel={cancelSend}
+                sending={sending}
+                onImportCurl={() => setCurlOpen(true)}
+                onCopyCurl={(format) => void copyCurl(format)}
+                onSaveCurl={(format) => void saveCurl(format)}
+              />
+              <ResponsePanel
+                response={response}
+                error={sendError}
+                sending={sending}
+              />
+            </div>
+          ) : (
+            <div className="empty-state postman-empty">
+              <div className="empty-title">
+                {activeCollection !== null
+                  ? "No request selected"
+                  : "No collections yet"}
+              </div>
+              <div>
+                Create a request or import a Postman collection to get started.
+              </div>
+              <div className="postman-empty-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={newRequest}
+                >
+                  New request
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => void importCollections()}
+                >
+                  Import collection
+                </button>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+
+      <CurlDialog
+        open={curlOpen}
+        onClose={() => setCurlOpen(false)}
+        onImport={importCurl}
+      />
+      {prompt !== null && (
+        <PromptDialog
+          title={prompt.title}
+          label={prompt.label}
+          initialValue={prompt.initialValue}
+          confirmLabel={prompt.confirmLabel}
+          onConfirm={(value) => {
+            prompt.onConfirm(value);
+            setPrompt(null);
+          }}
+          onClose={() => setPrompt(null)}
+        />
+      )}
+      {confirm !== null && (
+        <ConfirmDialog
+          title={confirm.title}
+          message={confirm.message}
+          confirmLabel={confirm.confirmLabel}
+          danger={confirm.danger}
+          onConfirm={() => {
+            confirm.onConfirm();
+            setConfirm(null);
+          }}
+          onCancel={() => setConfirm(null)}
+        />
+      )}
+    </>
+  );
+}

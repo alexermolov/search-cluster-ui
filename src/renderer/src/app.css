@@ -203,7 +203,7 @@ body {
 
 .product-cards {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
     gap: 16px;
 }
 
@@ -261,6 +261,11 @@ body {
     color: #e85d57;
 }
 
+.postman-icon {
+    background: rgba(255, 108, 55, 0.14);
+    color: #ff8a5b;
+}
+
 .product-card-title {
     font-size: 17px;
     font-weight: 650;
@@ -287,16 +292,6 @@ body {
 @media (max-width: 600px) {
     .product-picker-brand {
         margin-bottom: 44px;
-    }
-
-    .product-cards {
-        grid-template-columns: 1fr;
-    }
-}
-
-@media (min-width: 601px) and (max-width: 850px) {
-    .product-cards {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
 
@@ -4210,4 +4205,593 @@ button.dropdown-item {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+}
+
+/* ---------- Postman mode ---------- */
+
+.postman-sidebar {
+    gap: 8px;
+}
+
+.postman-collections {
+    gap: 2px;
+}
+
+.postman-workspace {
+    min-height: 0;
+}
+
+.postman-main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.postman-empty {
+    flex: 1;
+    justify-content: center;
+}
+
+.postman-empty-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 6px;
+}
+
+/* Collections tree */
+
+.postman-tree {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.postman-collection {
+    border-radius: 6px;
+}
+
+.postman-collection-items {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.postman-tree-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 26px;
+    padding: 3px 6px 3px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.postman-tree-row:hover {
+    background: var(--bg-elevated);
+}
+
+.postman-collection-row {
+    font-weight: 600;
+}
+
+.postman-collection-row.active {
+    background: var(--bg-elevated);
+}
+
+.postman-request-row.selected {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.postman-tree-branch {
+    display: flex;
+    flex-direction: column;
+}
+
+.postman-tree-caret {
+    width: 10px;
+    flex-shrink: 0;
+    color: var(--text-dim);
+    font-size: 10px;
+    text-align: center;
+}
+
+.postman-collection-mark,
+.postman-folder-icon {
+    flex-shrink: 0;
+    color: var(--text-dim);
+    font-size: 12px;
+}
+
+.postman-tree-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+}
+
+.postman-tree-count {
+    flex-shrink: 0;
+    color: var(--text-dim);
+    font-size: 10px;
+}
+
+.postman-tree-empty {
+    padding: 4px 8px;
+    color: var(--text-dim);
+    font-size: 11px;
+    font-style: italic;
+}
+
+.postman-row-actions {
+    display: none;
+    flex-shrink: 0;
+    gap: 1px;
+}
+
+.postman-tree-row:hover .postman-row-actions {
+    display: flex;
+}
+
+.postman-row-action {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: none;
+    color: var(--text-dim);
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.postman-row-action:hover {
+    background: var(--bg);
+    color: var(--text);
+}
+
+.postman-row-action.danger:hover {
+    color: var(--red);
+}
+
+/* HTTP method badges */
+
+.pm-method {
+    flex-shrink: 0;
+    min-width: 40px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-align: center;
+    text-transform: uppercase;
+    background: var(--bg-elevated);
+    color: var(--text-dim);
+}
+
+.pm-method-get {
+    background: rgba(63, 185, 80, 0.16);
+    color: #4fca63;
+}
+
+.pm-method-post {
+    background: rgba(230, 162, 60, 0.18);
+    color: #e6a23c;
+}
+
+.pm-method-put {
+    background: rgba(79, 140, 201, 0.18);
+    color: #6ea8e0;
+}
+
+.pm-method-patch {
+    background: rgba(163, 113, 209, 0.18);
+    color: #b48be0;
+}
+
+.pm-method-delete {
+    background: rgba(248, 81, 73, 0.16);
+    color: #f8716b;
+}
+
+/* Request editor */
+
+.postman-request {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1 1 55%;
+    border-bottom: 1px solid var(--border-soft);
+}
+
+.postman-request-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 20px 8px;
+}
+
+.postman-method-select {
+    width: auto;
+    min-width: 96px;
+    flex-shrink: 0;
+    font-weight: 600;
+}
+
+.postman-url-input {
+    flex: 1;
+    min-width: 0;
+}
+
+.postman-send-btn {
+    flex-shrink: 0;
+    min-width: 84px;
+}
+
+.postman-request-options {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+    padding: 0 20px 8px;
+    font-size: 11px;
+    color: var(--text-dim);
+}
+
+.postman-option {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.postman-timeout .input {
+    width: 62px;
+    padding: 3px 6px;
+    font-size: 11px;
+}
+
+.postman-url-preview {
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-dim);
+    font-size: 10px;
+}
+
+.postman-editor-tabs {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--border-soft);
+}
+
+.postman-editor-tab {
+    padding: 8px 10px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--text-dim);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.postman-editor-tab:hover {
+    color: var(--text);
+}
+
+.postman-editor-tab.active {
+    border-bottom-color: var(--accent);
+    color: var(--text);
+}
+
+.postman-editor-panel {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 12px 20px 16px;
+}
+
+.postman-tab-empty {
+    padding: 18px 4px;
+    color: var(--text-dim);
+    font-size: 12px;
+}
+
+.postman-body-editor,
+.postman-curl-editor,
+.postman-graphql,
+.postman-auth-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.postman-body-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.postman-body-mode,
+.postman-body-language {
+    width: auto;
+    min-width: 120px;
+}
+
+.postman-body-language {
+    min-width: 90px;
+}
+
+.postman-graphql .field textarea {
+    resize: vertical;
+}
+
+.postman-inline-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+}
+
+.postman-inline-field > span {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-dim);
+}
+
+.postman-auth-row {
+    display: flex;
+    gap: 10px;
+}
+
+.postman-auth-in {
+    flex: 0 0 130px;
+}
+
+.postman-curl-output {
+    min-height: 220px;
+    resize: vertical;
+    white-space: pre;
+}
+
+.postman-curl-format {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.postman-curl-format-btn {
+    padding: 5px 10px;
+    border: none;
+    background: none;
+    color: var(--text-dim);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.postman-curl-format-btn:hover {
+    color: var(--text);
+}
+
+.postman-curl-format-btn.active {
+    background: var(--bg-elevated);
+    color: var(--text);
+}
+
+/* Key/value editor */
+
+.postman-kv-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.postman-kv-head,
+.postman-kv-row {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1.4fr) 28px;
+    align-items: center;
+    gap: 8px;
+}
+
+.postman-kv-head {
+    padding: 0 2px 2px;
+    color: var(--text-dim);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.postman-kv-row .input {
+    padding: 5px 8px;
+    font-size: 12px;
+}
+
+.postman-kv-disabled .input {
+    opacity: 0.45;
+}
+
+.postman-kv-empty {
+    padding: 6px 2px;
+    color: var(--text-dim);
+    font-size: 12px;
+}
+
+.postman-kv-remove {
+    justify-self: center;
+}
+
+.postman-kv-add {
+    align-self: flex-start;
+    margin-top: 4px;
+}
+
+/* Response panel */
+
+.postman-response {
+    flex: 1 1 45%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.postman-response-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 8px 20px;
+    border-bottom: 1px solid var(--border-soft);
+    font-size: 12px;
+}
+
+.postman-response-status {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    min-width: 0;
+}
+
+.postman-status {
+    font-variant-numeric: tabular-nums;
+}
+
+.postman-status-ok {
+    background: rgba(63, 185, 80, 0.15);
+    color: var(--green);
+}
+
+.postman-status-redirect {
+    background: rgba(210, 153, 34, 0.15);
+    color: var(--yellow);
+}
+
+.postman-status-error {
+    background: rgba(248, 81, 73, 0.15);
+    color: var(--red);
+}
+
+.postman-final-url {
+    max-width: 360px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-dim);
+    font-size: 10px;
+}
+
+.postman-response-error {
+    margin: 10px 20px;
+}
+
+.postman-response-pretty {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+    padding-bottom: 6px;
+    color: var(--text-dim);
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.postman-response-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 12px 20px 16px;
+}
+
+.postman-header-table {
+    font-size: 12px;
+}
+
+.postman-response-pre {
+    margin: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    background: var(--bg-input);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.postman-response-json {
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    background: var(--bg-input);
+    padding: 10px 12px;
+}
+
+.postman-response-binary {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.postman-response-image {
+    max-width: 100%;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+}
+
+.postman-response-empty {
+    flex: 1;
+    justify-content: center;
+}
+
+/* Dialogs */
+
+.postman-prompt-modal {
+    width: 420px;
+}
+
+.postman-curl-modal {
+    width: 720px;
+}
+
+.postman-dialog-hint {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.postman-curl-input {
+    resize: vertical;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+@media (max-width: 850px) {
+    .postman-curl-modal {
+        width: calc(100vw - 48px);
+    }
+
+    .postman-auth-row {
+        flex-direction: column;
+    }
+
+    .postman-auth-in {
+        flex: 1;
+    }
 }

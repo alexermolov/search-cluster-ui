@@ -1,5 +1,5 @@
 import { ipcMain } from 'electron'
-import { dialog } from 'electron'
+import { clipboard, dialog } from 'electron'
 import fs from 'node:fs/promises'
 import {
   type AllocationExplainInput,
@@ -53,6 +53,15 @@ import {
 } from './thrift'
 import { decodeAvro, parseAvroSchema } from './avro'
 import { decodeProtobuf, parseProtobufProto } from './protobuf'
+import { sendHttpRequest } from './http'
+import type { PostmanCollectionStore } from './store/postman'
+import {
+  cloneCollectionWithNewIds,
+  exportPostmanCollection,
+  parsePostmanCollection,
+  type HttpRequestDef,
+  type PostmanCollection,
+} from '../shared/postman'
 import {
   deleteRedisKey,
   dropRedisClient,
@@ -160,6 +169,7 @@ export function registerIpcHandlers(
   store: ConnectionStore,
   kafkaStore: KafkaConnectionStore,
   redisStore: RedisConnectionStore,
+  postmanStore: PostmanCollectionStore,
 ): { kafkaCache: KafkaClientCache } {
   const cache = new ClientCache()
   const clientFor = (id: string): ClusterClient => cache.get(id, store.list())
@@ -713,6 +723,95 @@ export function registerIpcHandlers(
       .msearch(input.index ?? null, input.ndjson, signal)
       .finally(() => aborts.release(requestId))
   })
+
+  ipcMain.handle(IPC.PostmanCollectionsList, () => postmanStore.list())
+  ipcMain.handle(IPC.PostmanCollectionSave, (_e, collection: PostmanCollection) =>
+    postmanStore.save(collection),
+  )
+  ipcMain.handle(IPC.PostmanCollectionDelete, (_e, id: string) => {
+    postmanStore.delete(id)
+  })
+  ipcMain.handle(IPC.PostmanCollectionsImport, async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog({
+      title: 'Import Postman Collection',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: 'Postman Collection', extensions: ['json'] },
+        { name: 'All Files', extensions: ['*'] },
+      ],
+    })
+    if (canceled || filePaths.length === 0) return []
+
+    // Parse every file before touching the store so a malformed file in a
+    // multi-selection does not leave a half-imported set of collections.
+    const parsed: PostmanCollection[] = []
+    for (const filePath of filePaths) {
+      const raw = JSON.parse(await fs.readFile(filePath, 'utf8')) as unknown
+      let entries: unknown[]
+      if (Array.isArray(raw)) {
+        entries = raw
+      } else if (
+        raw !== null &&
+        typeof raw === 'object' &&
+        Array.isArray((raw as { collections?: unknown[] }).collections)
+      ) {
+        entries = (raw as { collections: unknown[] }).collections
+      } else {
+        entries = [raw]
+      }
+      for (const entry of entries) parsed.push(parsePostmanCollection(entry))
+    }
+
+    return parsed.map((collection) =>
+      postmanStore.save(cloneCollectionWithNewIds(collection)),
+    )
+  })
+  ipcMain.handle(IPC.PostmanCollectionExport, async (_e, id: string) => {
+    const collection = postmanStore.get(id)
+    if (!collection) throw new Error(`Postman collection "${id}" not found`)
+    const safeName =
+      collection.name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 100) || 'collection'
+    const { canceled, filePath } = await dialog.showSaveDialog({
+      title: 'Export Postman Collection',
+      defaultPath: `${safeName}.postman_collection.json`,
+      filters: [{ name: 'Postman Collection', extensions: ['json'] }],
+    })
+    if (canceled || !filePath) return null
+    await fs.writeFile(
+      filePath,
+      JSON.stringify(exportPostmanCollection(collection), null, 2),
+      'utf8',
+    )
+    return filePath
+  })
+  ipcMain.handle(
+    IPC.PostmanRequestSend,
+    (_e, request: HttpRequestDef, requestId?: string) => {
+      const signal = aborts.signalFor(requestId)
+      return sendHttpRequest(request, signal).finally(() =>
+        aborts.release(requestId),
+      )
+    },
+  )
+  ipcMain.handle(IPC.PostmanCopyText, (_e, text: string) => {
+    clipboard.writeText(text)
+  })
+  ipcMain.handle(
+    IPC.PostmanCurlSave,
+    async (_e, defaultName: string, content: string) => {
+      const { canceled, filePath } = await dialog.showSaveDialog({
+        title: 'Export cURL (Windows)',
+        defaultPath: defaultName,
+        filters: [
+          { name: 'Text', extensions: ['txt'] },
+          { name: 'Batch', extensions: ['bat'] },
+        ],
+      })
+      if (canceled || !filePath) return null
+      await fs.writeFile(filePath, content, 'utf8')
+      return filePath
+    },
+  )
 
   return { kafkaCache }
 }
