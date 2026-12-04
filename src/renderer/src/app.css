@@ -4528,6 +4528,50 @@ button.dropdown-item {
     font-size: 12px;
 }
 
+.postman-script-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.postman-script-toolbar {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.postman-script-help-modal {
+    width: min(900px, 94vw);
+}
+
+.postman-script-editor .cm-editor-wrap {
+    min-height: 260px;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+}
+
+.postman-script-editor .cm-editor {
+    min-height: 260px;
+}
+
+.postman-script-context {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    color: var(--text-dim);
+    font-size: 11px;
+}
+
+.postman-script-context strong {
+    color: var(--text);
+    font-weight: 600;
+}
+
+.postman-script-context code {
+    color: var(--accent);
+    font-family: var(--mono);
+}
+
 .postman-body-editor,
 .postman-curl-editor,
 .postman-graphql,

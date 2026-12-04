@@ -11,6 +11,7 @@ interface Props {
   response: HttpResponseData | null;
   error: string | null;
   sending: boolean;
+  testSummary: { text: string; failed: boolean } | null;
 }
 
 function statusClass(status: number): string {
@@ -19,7 +20,12 @@ function statusClass(status: number): string {
   return "error";
 }
 
-export function ResponsePanel({ response, error, sending }: Props) {
+export function ResponsePanel({
+  response,
+  error,
+  sending,
+  testSummary,
+}: Props) {
   const [tab, setTab] = useState<ResponseTab>("body");
   const [pretty, setPretty] = useState(true);
 
@@ -86,6 +92,14 @@ export function ResponsePanel({ response, error, sending }: Props) {
       </div>
 
       {error && <div className="banner banner-error postman-response-error">{error}</div>}
+      {testSummary && (
+        <div
+          className={`banner ${testSummary.failed ? "banner-error" : "banner-ok"} postman-response-error`}
+          role={testSummary.failed ? "alert" : "status"}
+        >
+          {testSummary.text}
+        </div>
+      )}
 
       {response && (
         <nav className="postman-editor-tabs" aria-label="Response sections">

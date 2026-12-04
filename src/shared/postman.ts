@@ -58,6 +58,8 @@ export interface HttpRequestDef {
   body: HttpBody
   auth: HttpAuth
   settings: HttpRequestSettings
+  preRequestScript?: string
+  postResponseScript?: string
 }
 
 export interface CollectionFolder {
@@ -1177,6 +1179,29 @@ function parseItems(rawItems: unknown[]): CollectionNode[] {
 
     const request = parseRequest(entry.request)
     if (request) {
+      for (const event of asArray(entry.event)) {
+        if (!isObject(event) || !isObject(event.script)) continue
+        if (event.disabled === true) continue
+        const listen = asString(event.listen).toLowerCase()
+        const exec = event.script.exec
+        const source = Array.isArray(exec)
+          ? exec.map((line) => asString(line)).join('\n')
+          : asString(exec)
+        if (listen === 'prerequest') {
+          request.preRequestScript = [request.preRequestScript, source]
+            .filter(Boolean)
+            .join('\n')
+        }
+        if (
+          listen === 'test' ||
+          listen === 'preresponse' ||
+          listen === 'postresponse'
+        ) {
+          request.postResponseScript = [request.postResponseScript, source]
+            .filter(Boolean)
+            .join('\n')
+        }
+      }
       nodes.push({
         id: newPostmanId('req'),
         kind: 'request',
@@ -1307,9 +1332,34 @@ function exportNode(node: CollectionNode): Record<string, unknown> {
       item: node.items.map(exportNode),
     }
   }
+  const event = [
+    ...(node.request.preRequestScript
+      ? [
+          {
+            listen: 'prerequest',
+            script: {
+              type: 'text/javascript',
+              exec: node.request.preRequestScript.split('\n'),
+            },
+          },
+        ]
+      : []),
+    ...(node.request.postResponseScript
+    ? [
+        {
+          listen: 'test',
+          script: {
+            type: 'text/javascript',
+            exec: node.request.postResponseScript.split('\n'),
+          },
+        },
+      ]
+    : []),
+  ]
   return {
     name: node.name,
     request: exportRequest(node.request),
+    ...(event.length > 0 ? { event } : {}),
     response: [],
   }
 }

@@ -18,9 +18,17 @@ import {
 import { toCurl, type CurlFormat } from "../../../../shared/curl";
 import { JsonEditor } from "../JsonEditor";
 import { KeyValueEditor } from "./KeyValueEditor";
+import { RequestScriptEditor } from "./RequestScriptEditor";
 import { VariableInput } from "./VariableInput";
 
-type EditorTab = "params" | "headers" | "body" | "auth" | "curl";
+type EditorTab =
+  | "params"
+  | "headers"
+  | "body"
+  | "auth"
+  | "pre-request"
+  | "post-response"
+  | "curl";
 
 interface Props {
   request: HttpRequestDef;
@@ -174,6 +182,8 @@ export function RequestEditor({
     },
     { id: "body", label: bodyMode === "none" ? "Body" : `Body · ${bodyMode}` },
     { id: "auth", label: authMode === "none" ? "Auth" : `Auth · ${authMode}` },
+    { id: "pre-request", label: "Pre-request" },
+    { id: "post-response", label: "Post-response" },
     { id: "curl", label: "cURL" },
   ];
 
@@ -317,6 +327,22 @@ export function RequestEditor({
             keyPlaceholder="Header"
             valuePlaceholder="Value"
             addLabel="Add header"
+          />
+        )}
+
+        {tab === "pre-request" && (
+          <RequestScriptEditor
+            label="Pre-request"
+            value={request.preRequestScript ?? ""}
+            onChange={(preRequestScript) => onChange({ preRequestScript })}
+          />
+        )}
+
+        {tab === "post-response" && (
+          <RequestScriptEditor
+            label="Post-response"
+            value={request.postResponseScript ?? ""}
+            onChange={(postResponseScript) => onChange({ postResponseScript })}
           />
         )}
 

@@ -16,6 +16,7 @@ import {
   formatUnresolvedVariables,
   insertNode,
   makeFolder,
+  makeKeyValue,
   makeRequestItem,
   mapRequestItem,
   removeNode,
@@ -30,6 +31,7 @@ import { CollectionTree } from "./CollectionTree";
 import { CurlDialog } from "./CurlDialog";
 import { PromptDialog } from "./PromptDialog";
 import { RequestEditor } from "./RequestEditor";
+import { runRequestScript } from "./requestScripts";
 import { ResponsePanel } from "./ResponsePanel";
 import { VariablesDialog } from "./VariablesDialog";
 
@@ -113,6 +115,51 @@ function unresolvedNote(unresolved: string[]): string {
   return ` (unresolved: ${formatUnresolvedVariables(unresolved)})`;
 }
 
+function variablesToRecord(items: HttpKeyValue[]): Record<string, string> {
+  const result: Record<string, string> = Object.create(null) as Record<
+    string,
+    string
+  >;
+  for (const item of items) {
+    if (item.enabled && item.key) result[item.key] = item.value;
+  }
+  return result;
+}
+
+function recordToVariables(
+  current: HttpKeyValue[],
+  next: Record<string, string>,
+): HttpKeyValue[] {
+  const original = variablesToRecord(current);
+  const result = current.flatMap((item) => {
+    if (!item.enabled) return [item];
+    if (!Object.prototype.hasOwnProperty.call(next, item.key)) return [];
+    if (next[item.key] === item.value) return [item];
+    return [{ ...item, value: next[item.key] }];
+  });
+  for (const [key, value] of Object.entries(next)) {
+    if (!Object.prototype.hasOwnProperty.call(original, key)) {
+      result.push(makeKeyValue(key, value));
+    }
+  }
+  return result;
+}
+
+function variablesEqual(left: HttpKeyValue[], right: HttpKeyValue[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((item, index) => {
+      const other = right[index];
+      return (
+        item.id === other.id &&
+        item.key === other.key &&
+        item.value === other.value &&
+        item.enabled === other.enabled
+      );
+    })
+  );
+}
+
 export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const [collections, setCollections] = useState<PostmanCollection[]>([]);
   const [loading, setLoading] = useState(true);
@@ -123,6 +170,10 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [response, setResponse] = useState<HttpResponseData | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [testSummary, setTestSummary] = useState<{
+    text: string;
+    failed: boolean;
+  } | null>(null);
   const [sending, setSending] = useState(false);
   const [curlOpen, setCurlOpen] = useState(false);
   const [variablesOpen, setVariablesOpen] = useState(false);
@@ -233,8 +284,13 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     }, SAVE_DEBOUNCE_MS);
   }
 
-  function updateCollectionVariables(items: HttpKeyValue[]): void {
-    const collection = selectedCollection ?? activeCollection;
+  function updateCollectionVariables(
+    collectionId: string,
+    items: HttpKeyValue[],
+  ): void {
+    const collection = collectionsRef.current.find(
+      (candidate) => candidate.id === collectionId,
+    );
     if (!collection) return;
     replaceCollection({
       ...collection,
@@ -349,6 +405,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     setSelected(null);
     setResponse(null);
     setSendError(null);
+    setTestSummary(null);
     writeLastSelection(null);
   }
 
@@ -358,6 +415,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     setSelected({ collectionId, requestId });
     setResponse(null);
     setSendError(null);
+    setTestSummary(null);
     writeLastSelection({ collectionId, requestId });
   }
 
@@ -710,28 +768,118 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     const selection = selected;
     if (item === null || selection === null || sending) return;
 
-    const resolved = resolveRequestVariables(item.request, variableScope);
-    if (resolved.unresolved.length > 0) {
-      setResponse(null);
-      setSendError(
-        `Unresolved variable${resolved.unresolved.length === 1 ? "" : "s"}: ${formatUnresolvedVariables(
-          resolved.unresolved,
-        )}`,
-      );
-      return;
-    }
-
     const sendId = `postman-${++sendCounter.current}`;
     activeSendId.current = sendId;
     setSending(true);
     setSendError(null);
     setResponse(null);
+    setTestSummary(null);
 
     try {
+      const currentCollection = collectionsRef.current.find(
+        (collection) => collection.id === selection.collectionId,
+      );
+      if (!currentCollection) {
+        throw new Error("Selected collection no longer exists");
+      }
+
+      const preScript = await runRequestScript(
+        item.request.preRequestScript ?? "",
+        {
+          request: item.request,
+          globals: variablesToRecord(globalsRef.current),
+          collection: variablesToRecord(currentCollection.variables),
+        },
+      );
+      if (activeSendId.current !== sendId) return;
+      if (preScript.error) {
+        throw new Error(`Pre-request script failed: ${preScript.error}`);
+      }
+
+      const nextGlobals = recordToVariables(globalsRef.current, preScript.globals);
+      if (!variablesEqual(nextGlobals, globalsRef.current)) {
+        updateGlobals(nextGlobals);
+      }
+      const nextCollectionVariables = recordToVariables(
+        currentCollection.variables,
+        preScript.collection,
+      );
+      if (!variablesEqual(nextCollectionVariables, currentCollection.variables)) {
+        updateCollectionVariables(
+          selection.collectionId,
+          nextCollectionVariables,
+        );
+      }
+
+      const resolved = resolveRequestVariables(item.request, {
+        globals: nextGlobals,
+        collection: [
+          ...nextCollectionVariables.filter(
+            (variable) =>
+              !Object.prototype.hasOwnProperty.call(
+                preScript.variables,
+                variable.key,
+              ),
+          ),
+          ...Object.entries(preScript.variables).map(([key, value]) =>
+            makeKeyValue(key, value),
+          ),
+        ],
+      });
+      if (resolved.unresolved.length > 0) {
+        throw new Error(
+          `Unresolved variable${resolved.unresolved.length === 1 ? "" : "s"}: ${formatUnresolvedVariables(
+            resolved.unresolved,
+          )}`,
+        );
+      }
+
       const result = await api.sendPostmanRequest(resolved.request, sendId);
       if (activeSendId.current !== sendId) return;
       if (selectedRef.current?.requestId !== selection.requestId) return;
       setResponse(result);
+
+      const postScript = await runRequestScript(
+        item.request.postResponseScript ?? "",
+        {
+          request: resolved.request,
+          globals: variablesToRecord(globalsRef.current),
+          collection: variablesToRecord(nextCollectionVariables),
+          response: result,
+        },
+      );
+      if (activeSendId.current !== sendId) return;
+      if (postScript.error) {
+        throw new Error(`Post-response script failed: ${postScript.error}`);
+      }
+      const finalGlobals = recordToVariables(globalsRef.current, postScript.globals);
+      if (!variablesEqual(finalGlobals, globalsRef.current)) {
+        updateGlobals(finalGlobals);
+      }
+      const finalCollectionVariables = recordToVariables(
+        nextCollectionVariables,
+        postScript.collection,
+      );
+      if (!variablesEqual(finalCollectionVariables, nextCollectionVariables)) {
+        updateCollectionVariables(
+          selection.collectionId,
+          finalCollectionVariables,
+        );
+      }
+      if (postScript.tests.length > 0) {
+        const passed = postScript.tests.filter((test) => test.passed).length;
+        const failed = postScript.tests.length - passed;
+        const failureDetails = postScript.tests
+          .filter((test) => !test.passed)
+          .map((test) => `${test.name}: ${test.message ?? "failed"}`)
+          .join("; ");
+        setTestSummary({
+          text: `Post-response tests: ${passed} passed, ${failed} failed${
+            failureDetails ? ` — ${failureDetails}` : ""
+          }`,
+          failed: failed > 0,
+        });
+      }
     } catch (error) {
       if (activeSendId.current !== sendId) return;
       if (error instanceof Error && error.name === "AbortError") return;
@@ -899,6 +1047,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
                 response={response}
                 error={sendError}
                 sending={sending}
+                testSummary={testSummary}
               />
             </div>
           ) : (
@@ -942,7 +1091,10 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         globals={globals}
         collection={variableCollection}
         onGlobalsChange={updateGlobals}
-        onCollectionChange={updateCollectionVariables}
+        onCollectionChange={(items) => {
+          const collection = selectedCollection ?? activeCollection;
+          if (collection) updateCollectionVariables(collection.id, items);
+        }}
         onClose={() => setVariablesOpen(false)}
       />
       {prompt !== null && (
