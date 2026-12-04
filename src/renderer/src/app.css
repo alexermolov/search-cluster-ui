@@ -4893,6 +4893,74 @@ button.dropdown-item {
     font-size: 12px;
 }
 
+.postman-tab-has-failures {
+    color: var(--red);
+}
+
+.postman-tests {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.postman-test {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    background: var(--bg-input);
+    font-size: 12px;
+}
+
+.postman-test-passed {
+    border-left: 3px solid var(--green);
+}
+
+.postman-test-failed {
+    border-left: 3px solid var(--red);
+}
+
+.postman-test-icon {
+    flex: none;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.postman-test-passed .postman-test-icon {
+    color: var(--green);
+}
+
+.postman-test-failed .postman-test-icon {
+    color: var(--red);
+}
+
+.postman-test-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.postman-test-name {
+    color: var(--text);
+}
+
+.postman-test-message {
+    color: var(--red);
+    font-family: var(--mono);
+    font-size: 11px;
+    word-break: break-word;
+}
+
+.postman-console {
+    min-height: 100%;
+}
+
 .postman-response-pre {
     margin: 0;
     padding: 12px 14px;

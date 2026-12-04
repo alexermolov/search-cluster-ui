@@ -1287,6 +1287,14 @@ function parseRequestAuth(raw: unknown): HttpAuth {
       const token = authValue(raw, 'bearer', 'token')
       return token === '' ? { mode: 'none' } : { mode: 'bearer', token }
     }
+    case 'oauth2': {
+      // Postman stores the OAuth2 access token on the auth object; when it is
+      // present we can replay the request with a plain bearer token.
+      const token =
+        authValue(raw, 'oauth2', 'accessToken') ||
+        authValue(raw, 'oauth2', 'token')
+      return token === '' ? { mode: 'inherit' } : { mode: 'bearer', token }
+    }
     case 'basic':
       return {
         mode: 'basic',

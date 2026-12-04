@@ -96,6 +96,27 @@ function activeEntryCount(items: HttpRequestDef["params"]): number {
   return items.filter((item) => item.enabled && item.key.trim() !== "").length;
 }
 
+/** Human-readable summary of an inherited auth configuration. */
+function describeAuth(auth: HttpAuth): string {
+  switch (auth.mode) {
+    case "inherit":
+    case "none":
+      return "no authentication";
+    case "bearer":
+      return auth.token.trim() === ""
+        ? "a bearer token (no token set)"
+        : "a bearer token";
+    case "basic":
+      return auth.username.trim() === ""
+        ? "basic auth (no username set)"
+        : `basic auth as "${auth.username}"`;
+    case "apikey":
+      return auth.key.trim() === ""
+        ? "an API key (no key name set)"
+        : `an API key in the "${auth.key}" ${auth.in === "query" ? "query parameter" : "header"}`;
+  }
+}
+
 function parseUrlInput(
   value: string,
   currentParams: HttpRequestDef["params"],
@@ -670,7 +691,11 @@ export function RequestEditor({
             {auth.mode === "inherit" && (
               <div className="postman-tab-empty">
                 Uses authentication settings from the nearest folder or
-                collection.
+                collection
+                {inheritedAuth.mode === "none" ||
+                inheritedAuth.mode === "inherit"
+                  ? " — currently none configured."
+                  : ` — currently ${describeAuth(inheritedAuth)}.`}
               </div>
             )}
           </div>

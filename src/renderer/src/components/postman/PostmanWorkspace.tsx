@@ -48,7 +48,10 @@ import { EnvironmentsDialog } from "./EnvironmentsDialog";
 import { HistoryDialog } from "./HistoryDialog";
 import { PromptDialog } from "./PromptDialog";
 import { RequestEditor } from "./RequestEditor";
-import { runRequestScript } from "./requestScripts";
+import {
+  runRequestScript,
+  type ScriptTestResult,
+} from "./requestScripts";
 import { ResponsePanel } from "./ResponsePanel";
 import { VariablesDialog } from "./VariablesDialog";
 import {
@@ -415,6 +418,8 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     text: string;
     failed: boolean;
   } | null>(null);
+  const [scriptTests, setScriptTests] = useState<ScriptTestResult[]>([]);
+  const [consoleOutput, setConsoleOutput] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
   const [curlOpen, setCurlOpen] = useState(false);
   const [variablesOpen, setVariablesOpen] = useState(false);
@@ -700,6 +705,8 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     setResponse(null);
     setSendError(null);
     setTestSummary(null);
+    setScriptTests([]);
+    setConsoleOutput([]);
     writeLastSelection(null);
   }
 
@@ -710,6 +717,8 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     setResponse(null);
     setSendError(null);
     setTestSummary(null);
+    setScriptTests([]);
+    setConsoleOutput([]);
     writeLastSelection({ collectionId, requestId });
   }
 
@@ -1191,6 +1200,8 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     setSendError(null);
     setResponse(null);
     setTestSummary(null);
+    setScriptTests([]);
+    setConsoleOutput([]);
 
     try {
       const currentCollection = collectionsRef.current.find(
@@ -1222,9 +1233,13 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
           environment: variablesToRecord(activeEnvironment?.variables ?? []),
           collection: variablesToRecord(currentCollection.variables),
           folders: folderVariableRecords,
+          requestName: item.name,
+          scriptType: "prerequest",
         },
       );
       if (activeSendId.current !== sendId) return;
+      const preOutput = preScript.output;
+      if (preOutput.length > 0) setConsoleOutput([...preOutput]);
       if (preScript.error) {
         throw new Error(`Pre-request script failed: ${preScript.error}`);
       }
@@ -1330,9 +1345,15 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
           collection: variablesToRecord(nextCollectionVariables),
           folders: folderVariableRecords,
           response: result,
+          requestName: item.name,
+          scriptType: "test",
         },
       );
       if (activeSendId.current !== sendId) return;
+      setScriptTests(postScript.tests);
+      if (postScript.output.length > 0) {
+        setConsoleOutput([...preOutput, ...postScript.output]);
+      }
       if (postScript.error) {
         throw new Error(`Post-response script failed: ${postScript.error}`);
       }
@@ -1648,6 +1669,8 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
                 error={sendError}
                 sending={sending}
                 testSummary={testSummary}
+                tests={scriptTests}
+                consoleOutput={consoleOutput}
               />
             </div>
           ) : (
