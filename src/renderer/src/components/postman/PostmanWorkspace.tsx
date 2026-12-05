@@ -1623,7 +1623,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
             <button
               type="button"
               className="btn"
-              title="Import Postman collection"
+              title="Import Postman collections or .http files"
               onClick={() => void importCollections()}
             >
               Import
@@ -1806,7 +1806,8 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
                   : "No collections yet"}
               </div>
               <div>
-                Create a request or import a Postman collection to get started.
+                Create a request or import a Postman collection or .http file to
+                get started.
               </div>
               <div className="postman-empty-actions">
                 <button
@@ -1821,7 +1822,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
                   className="btn"
                   onClick={() => void importCollections()}
                 >
-                  Import collection
+                  Import
                 </button>
               </div>
             </div>

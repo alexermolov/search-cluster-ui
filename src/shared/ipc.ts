@@ -498,7 +498,11 @@ export interface ElectronApi {
   listPostmanCollections(): Promise<PostmanCollection[]>
   savePostmanCollection(collection: PostmanCollection): Promise<PostmanCollection>
   deletePostmanCollection(id: string): Promise<void>
-  /** Open a Postman collection file and persist the imported collection(s). */
+  /**
+   * Open Postman collection JSON and/or `.http` / `.rest` files and persist the
+   * imported collection(s). `.http` files are parsed (including `@variables`)
+   * into a single collection each.
+   */
   importPostmanCollections(): Promise<PostmanCollection[]>
   /** Save one collection as a Postman Collection v2.1 JSON file. */
   exportPostmanCollection(id: string): Promise<string | null>

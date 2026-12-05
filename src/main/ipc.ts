@@ -63,6 +63,7 @@ import {
   type HttpRequestDef,
   type PostmanCollection,
 } from '../shared/postman'
+import { parseHttpFile } from '../shared/httpFile'
 import {
   deleteRedisKey,
   dropRedisClient,
@@ -739,10 +740,12 @@ export function registerIpcHandlers(
   )
   ipcMain.handle(IPC.PostmanCollectionsImport, async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog({
-      title: 'Import Postman Collection',
+      title: 'Import Collections or .http Files',
       properties: ['openFile', 'multiSelections'],
       filters: [
+        { name: 'Collections and HTTP Files', extensions: ['json', 'http', 'rest'] },
         { name: 'Postman Collection', extensions: ['json'] },
+        { name: 'HTTP File', extensions: ['http', 'rest'] },
         { name: 'All Files', extensions: ['*'] },
       ],
     })
@@ -752,7 +755,17 @@ export function registerIpcHandlers(
     // multi-selection does not leave a half-imported set of collections.
     const parsed: PostmanCollection[] = []
     for (const filePath of filePaths) {
-      const raw = JSON.parse(await fs.readFile(filePath, 'utf8')) as unknown
+      const text = await fs.readFile(filePath, 'utf8')
+
+      if (/\.(http|rest)$/i.test(filePath)) {
+        const name = filePath
+          .replace(/^.*[\\/]/, '')
+          .replace(/\.(http|rest)$/i, '')
+        parsed.push(parseHttpFile(text, { name }))
+        continue
+      }
+
+      const raw = JSON.parse(text) as unknown
       let entries: unknown[]
       if (Array.isArray(raw)) {
         entries = raw
