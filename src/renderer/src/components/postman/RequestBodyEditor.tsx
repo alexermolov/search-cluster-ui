@@ -6,7 +6,6 @@ import type {
 } from "../../../../shared/postman";
 import { JsonEditor } from "../JsonEditor";
 import { KeyValueEditor } from "./KeyValueEditor";
-import { VariableInput } from "./VariableInput";
 import { defaultBodyFor } from "./requestEditorHelpers";
 
 interface Props {
@@ -20,6 +19,17 @@ interface Props {
 export function RequestBodyEditor({ request, variables, onChange, onSend }: Props) {
   const body = request.body;
   const bodyMode = body.mode;
+  const graphqlVariablesError =
+    body.mode === "graphql" && body.variables.trim() !== ""
+      ? (() => {
+          try {
+            JSON.parse(body.variables);
+            return null;
+          } catch {
+            return "Invalid JSON";
+          }
+        })()
+      : null;
 
   return (
     <div className="postman-body-editor">
@@ -84,6 +94,29 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
             </button>
           </>
         )}
+        {body.mode === "graphql" && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            title="Format GraphQL variables as JSON"
+            onClick={() => {
+              try {
+                const formatted = JSON.stringify(
+                  JSON.parse(body.variables),
+                  null,
+                  2,
+                );
+                onChange({
+                  body: { ...body, mode: "graphql", variables: formatted },
+                });
+              } catch {
+                // Not valid JSON — leave the variables untouched.
+              }
+            }}
+          >
+            Format
+          </button>
+        )}
       </div>
 
       {body.mode === "none" && (
@@ -119,15 +152,10 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
       )}
       {body.mode === "graphql" && (
         <div className="postman-graphql">
-          <label className="field">
+          <div className="field">
             <span>Query</span>
-            <VariableInput
-              as="textarea"
-              className="input mono"
-              rows={8}
+            <JsonEditor
               value={body.query}
-              variables={variables}
-              spellCheck={false}
               onChange={(query) =>
                 onChange({
                   body: {
@@ -137,17 +165,24 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
                   },
                 })
               }
+              onRun={onSend}
+              language="graphql"
+              minHeight="220px"
+              placeholder={"query {\n  field\n}"}
+              variableScope={variables}
             />
-          </label>
-          <label className="field">
-            <span>Variables (JSON)</span>
-            <VariableInput
-              as="textarea"
-              className="input mono"
-              rows={4}
+          </div>
+          <div className="field">
+            <div className="postman-graphql-vars-header">
+              <span>Variables (JSON)</span>
+              {graphqlVariablesError !== null && (
+                <span className="postman-graphql-vars-error">
+                  {graphqlVariablesError}
+                </span>
+              )}
+            </div>
+            <JsonEditor
               value={body.variables}
-              variables={variables}
-              spellCheck={false}
               onChange={(bodyVariables) =>
                 onChange({
                   body: {
@@ -157,8 +192,13 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
                   },
                 })
               }
+              onRun={onSend}
+              language="json"
+              minHeight="120px"
+              placeholder="{}"
+              variableScope={variables}
             />
-          </label>
+          </div>
         </div>
       )}
     </div>

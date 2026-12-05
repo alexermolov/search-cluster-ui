@@ -4806,6 +4806,24 @@ button.dropdown-item {
     resize: vertical;
 }
 
+.postman-graphql-vars-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.postman-graphql-vars-header > span:first-child {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-dim);
+}
+
+.postman-graphql-vars-error {
+    font-size: 10px;
+    color: var(--yellow);
+}
+
 .postman-inline-field {
     display: flex;
     flex-direction: column;

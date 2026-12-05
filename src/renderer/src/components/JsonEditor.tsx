@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { basicSetup } from "codemirror";
 import { json } from "@codemirror/lang-json";
 import { oneDark } from "@codemirror/theme-one-dark";
+import { graphqlLanguage } from "./codemirrorGraphql";
 import { Compartment, EditorState, Prec } from "@codemirror/state";
 import {
   EditorView,
@@ -20,6 +21,8 @@ import {
   type VariableTip,
 } from "./postman/VariableTooltip";
 
+type EditorLanguage = "json" | "graphql" | "text";
+
 interface Props {
   value: string;
   onChange: (v: string) => void;
@@ -27,6 +30,8 @@ interface Props {
   placeholder?: string;
   minHeight?: string;
   readOnly?: boolean;
+  /** Syntax mode: JSON (default), GraphQL, or unstyled plain text. */
+  language?: EditorLanguage;
   /** Optional completion source (e.g. index field autocompletion). */
   completions?: CompletionSource;
   className?: string;
@@ -45,6 +50,7 @@ export function JsonEditor({
   placeholder,
   minHeight = "160px",
   readOnly = false,
+  language = "json",
   completions,
   className,
   style,
@@ -104,7 +110,7 @@ export function JsonEditor({
       parent: host,
       extensions: [
         basicSetup,
-        json(),
+        language === "graphql" ? graphqlLanguage : language === "json" ? json() : [],
         EditorState.readOnly.of(readOnly),
         EditorView.editable.of(!readOnly),
         themeCompartment.current.of(theme === "dark" ? oneDark : []),
