@@ -1,0 +1,172 @@
+import type { PostmanCollection } from "../../../../shared/postman";
+import { CollectionTree } from "./CollectionTree";
+
+export interface PostmanSidebarProps {
+  sidebarWidth: number;
+  loading: boolean;
+  collections: PostmanCollection[];
+  activeCollectionId: string | null;
+  selectedRequestId: string | null;
+  expanded: Set<string>;
+  onClose: () => void;
+  onOpenVariables: () => void;
+  onOpenEnvironments: () => void;
+  onOpenCookies: () => void;
+  onOpenHistory: () => void;
+  onNewRequest: () => void;
+  onNewCollection: () => void;
+  onImportCollections: () => void;
+  onSelectCollection: (collectionId: string) => void;
+  onSelectRequest: (collectionId: string, requestId: string) => void;
+  onToggleFolder: (folderId: string) => void;
+  onAddRequest: (collectionId: string, parentId: string | null) => void;
+  onAddFolder: (collectionId: string, parentId: string | null) => void;
+  onRenameCollection: (collectionId: string) => void;
+  onEditCollection: (collectionId: string) => void;
+  onEditFolder: (collectionId: string, nodeId: string) => void;
+  onRenameNode: (collectionId: string, nodeId: string) => void;
+  onDuplicateNode: (collectionId: string, nodeId: string) => void;
+  onMoveNode: (
+    sourceCollectionId: string,
+    nodeId: string,
+    targetCollectionId: string,
+    parentId: string | null,
+    index: number,
+  ) => void;
+  onDeleteCollection: (collectionId: string) => void;
+  onDeleteNode: (collectionId: string, nodeId: string) => void;
+  onExportCollection: (collectionId: string) => void;
+}
+
+export function PostmanSidebar({
+  sidebarWidth,
+  loading,
+  collections,
+  activeCollectionId,
+  selectedRequestId,
+  expanded,
+  onClose,
+  onOpenVariables,
+  onOpenEnvironments,
+  onOpenCookies,
+  onOpenHistory,
+  onNewRequest,
+  onNewCollection,
+  onImportCollections,
+  onSelectCollection,
+  onSelectRequest,
+  onToggleFolder,
+  onAddRequest,
+  onAddFolder,
+  onRenameCollection,
+  onEditCollection,
+  onEditFolder,
+  onRenameNode,
+  onDuplicateNode,
+  onMoveNode,
+  onDeleteCollection,
+  onDeleteNode,
+  onExportCollection,
+}: PostmanSidebarProps) {
+  return (
+    <aside className="sidebar postman-sidebar" style={{ width: sidebarWidth }}>
+      <div className="sidebar-header">
+        <span className="logo">✦</span> Postman
+        <span className="spacer" />
+        <div className="postman-sidebar-actions">
+          <button
+            type="button"
+            className="icon-btn"
+            title="Global & collection variables"
+            onClick={onOpenVariables}
+          >
+            {"{ }"}
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title="Environments"
+            onClick={onOpenEnvironments}
+          >
+            ENV
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title="Cookies"
+            onClick={onOpenCookies}
+          >
+            Cookie
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title="History"
+            onClick={onOpenHistory}
+          >
+            History
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title="Back to product picker"
+            onClick={onClose}
+          >
+            ←
+          </button>
+        </div>
+      </div>
+
+      <div className="product-row">
+        <button
+          type="button"
+          className="btn btn-primary btn-block"
+          onClick={onNewRequest}
+        >
+          + New request
+        </button>
+      </div>
+      <div className="product-row">
+        <button type="button" className="btn btn-block" onClick={onNewCollection}>
+          New collection
+        </button>
+        <button
+          type="button"
+          className="btn"
+          title="Import Postman collections or .http files"
+          onClick={onImportCollections}
+        >
+          Import
+        </button>
+      </div>
+
+      <div className="sidebar-label">Collections</div>
+      <div className="conn-list postman-collections">
+        {loading ? (
+          <div className="conn-empty">Loading…</div>
+        ) : (
+          <CollectionTree
+            collections={collections}
+            activeCollectionId={activeCollectionId}
+            selectedRequestId={selectedRequestId}
+            expanded={expanded}
+            onSelectCollection={onSelectCollection}
+            onSelectRequest={onSelectRequest}
+            onToggleFolder={onToggleFolder}
+            onAddRequest={onAddRequest}
+            onAddFolder={onAddFolder}
+            onRenameCollection={onRenameCollection}
+            onEditCollection={onEditCollection}
+            onEditFolder={onEditFolder}
+            onRenameNode={onRenameNode}
+            onDuplicateNode={onDuplicateNode}
+            onMoveNode={onMoveNode}
+            onDeleteCollection={onDeleteCollection}
+            onDeleteNode={onDeleteNode}
+            onExportCollection={onExportCollection}
+          />
+        )}
+      </div>
+    </aside>
+  );
+}

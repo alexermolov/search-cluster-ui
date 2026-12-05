@@ -1,0 +1,223 @@
+import type {
+  CollectionFolder,
+  CollectionNode,
+  HttpAuth,
+  HttpKeyValue,
+  HttpRequestDef,
+  HttpRequestSettings,
+  PendingRequestRef,
+  PostmanCollection,
+} from "../../../../shared/postman";
+import {
+  DEFAULT_HTTP_TIMEOUT_MS,
+  formatUnresolvedVariables,
+  makeKeyValue,
+} from "../../../../shared/postman";
+import type { ContainerEditorValue } from "./CollectionSettingsDialog";
+
+export const LAST_SELECTION_KEY = "postman.lastSelection";
+export const SAVE_DEBOUNCE_MS = 500;
+export const DEFAULT_SIDEBAR_WIDTH = 264;
+export const MIN_SIDEBAR_WIDTH = 200;
+export const MAX_SIDEBAR_WIDTH = 640;
+export const DEFAULT_REQUEST_PCT = 55;
+export const MIN_REQUEST_PCT = 20;
+export const MAX_REQUEST_PCT = 80;
+
+export function clampSidebarWidth(width: number): number {
+  return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width));
+}
+
+export function clampRequestPct(pct: number): number {
+  return Math.min(MAX_REQUEST_PCT, Math.max(MIN_REQUEST_PCT, pct));
+}
+
+export interface PromptState {
+  title: string;
+  label: string;
+  initialValue: string;
+  confirmLabel?: string;
+  onConfirm: (value: string) => void;
+}
+
+export interface ConfirmState {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void;
+}
+
+export function readLastSelection(): PendingRequestRef | null {
+  try {
+    const raw = localStorage.getItem(LAST_SELECTION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingRequestRef>;
+    if (
+      typeof parsed.collectionId === "string" &&
+      typeof parsed.requestId === "string"
+    ) {
+      return {
+        collectionId: parsed.collectionId,
+        requestId: parsed.requestId,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLastSelection(selection: PendingRequestRef | null): void {
+  try {
+    if (selection) {
+      localStorage.setItem(LAST_SELECTION_KEY, JSON.stringify(selection));
+    } else {
+      localStorage.removeItem(LAST_SELECTION_KEY);
+    }
+  } catch {
+    // Private mode etc. — selection just won't persist.
+  }
+}
+
+export function collectFolderIds(nodes: CollectionNode[], result: string[]): void {
+  for (const node of nodes) {
+    if (node.kind === "folder") {
+      result.push(node.id);
+      collectFolderIds(node.items, result);
+    }
+  }
+}
+
+export function allFolderIds(collections: PostmanCollection[]): string[] {
+  const ids: string[] = [];
+  for (const collection of collections) collectFolderIds(collection.items, ids);
+  return ids;
+}
+
+export function safeFileName(name: string): string {
+  const cleaned = name
+    .replace(/[\\/:*?"<>|]+/g, "_")
+    .trim()
+    .slice(0, 80);
+  return cleaned === "" ? "request" : cleaned;
+}
+
+/** Append a note about variables that stayed unexpanded in an exported cURL. */
+export function unresolvedNote(unresolved: string[]): string {
+  if (unresolved.length === 0) return "";
+  return ` (unresolved: ${formatUnresolvedVariables(unresolved)})`;
+}
+
+export function variablesToRecord(items: HttpKeyValue[]): Record<string, string> {
+  const result: Record<string, string> = Object.create(null) as Record<
+    string,
+    string
+  >;
+  for (const item of items) {
+    if (item.enabled && item.key) result[item.key] = item.value;
+  }
+  return result;
+}
+
+export function recordToVariables(
+  current: HttpKeyValue[],
+  next: Record<string, string>,
+): HttpKeyValue[] {
+  const original = variablesToRecord(current);
+  const result = current.flatMap((item) => {
+    if (!item.enabled) return [item];
+    if (!Object.prototype.hasOwnProperty.call(next, item.key)) return [];
+    if (next[item.key] === item.value) return [item];
+    return [{ ...item, value: next[item.key] }];
+  });
+  for (const [key, value] of Object.entries(next)) {
+    if (!Object.prototype.hasOwnProperty.call(original, key)) {
+      result.push(makeKeyValue(key, value));
+    }
+  }
+  return result;
+}
+
+export function variablesEqual(
+  left: HttpKeyValue[],
+  right: HttpKeyValue[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((item, index) => {
+      const other = right[index];
+      return (
+        item.id === other.id &&
+        item.key === other.key &&
+        item.value === other.value &&
+        item.enabled === other.enabled
+      );
+    })
+  );
+}
+
+export function joinScripts(scripts: Array<string | undefined>): string {
+  return scripts.filter((script) => script?.trim()).join("\n\n");
+}
+
+export function defaultSettings(): HttpRequestSettings {
+  return { verifyTls: true, timeoutMs: DEFAULT_HTTP_TIMEOUT_MS };
+}
+
+export function inheritedAuthFor(
+  collection: PostmanCollection | null,
+  folders: CollectionFolder[],
+): HttpAuth {
+  let auth: HttpAuth = collection?.auth ?? { mode: "none" };
+  for (const folder of folders) {
+    if (folder.auth && folder.auth.mode !== "inherit") auth = folder.auth;
+  }
+  return auth;
+}
+
+export function inheritedSettingsFor(
+  collection: PostmanCollection | null,
+  folders: CollectionFolder[],
+): HttpRequestSettings {
+  let settings = collection?.settings ?? defaultSettings();
+  for (const folder of folders) {
+    if (folder.settings) settings = folder.settings;
+  }
+  return settings;
+}
+
+export function requestWithContainerSettings(
+  request: HttpRequestDef,
+  collection: PostmanCollection | null,
+  folders: CollectionFolder[],
+): HttpRequestDef {
+  const requestSettings = request.settings ?? defaultSettings();
+  return {
+    ...request,
+    auth:
+      request.auth.mode === "inherit"
+        ? inheritedAuthFor(collection, folders)
+        : request.auth,
+    settings: request.inheritSettings
+      ? inheritedSettingsFor(collection, folders)
+      : requestSettings,
+  };
+}
+
+export function containerEditorValue(
+  container: PostmanCollection | CollectionFolder,
+  isCollection: boolean,
+): ContainerEditorValue {
+  return {
+    name: container.name,
+    description: container.description,
+    variables: container.variables ?? [],
+    auth: container.auth ?? {
+      mode: isCollection ? "none" : "inherit",
+    },
+    settings: container.settings ?? defaultSettings(),
+    preRequestScript: container.preRequestScript ?? "",
+    postResponseScript: container.postResponseScript ?? "",
+  };
+}

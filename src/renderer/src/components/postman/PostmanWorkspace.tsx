@@ -1,17 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   CollectionNode,
-  CollectionFolder,
   HttpKeyValue,
   HttpRequestDef,
   HttpResponseData,
-  HttpRequestSettings,
   PendingRequestRef,
   PostmanCollection,
-  HttpAuth,
 } from "../../../../shared/postman";
 import {
-  buildUrl,
   createPostmanCollection,
   duplicateNode,
   findParentFolders,
@@ -19,10 +15,8 @@ import {
   findRequestInCollections,
   findRequestItem,
   flattenRequests,
-  formatUnresolvedVariables,
   insertNode,
   makeFolder,
-  makeKeyValue,
   makeRequestItem,
   mapRequestItem,
   moveNode,
@@ -40,25 +34,17 @@ import {
 } from "../../../../shared/codegen";
 import { api, errorMessage } from "../../api";
 import { addToast } from "../../toasts";
-import { ConfirmDialog } from "../ConfirmDialog";
 import { ResizeHandle } from "../ResizeHandle";
-import { CollectionTree } from "./CollectionTree";
-import {
-  CollectionSettingsDialog,
-  type ContainerEditorValue,
-} from "./CollectionSettingsDialog";
-import { CookiesDialog } from "./CookiesDialog";
-import { CurlDialog } from "./CurlDialog";
-import { EnvironmentsDialog } from "./EnvironmentsDialog";
-import { HistoryDialog } from "./HistoryDialog";
-import { PromptDialog } from "./PromptDialog";
+import type { ContainerEditorValue } from "./CollectionSettingsDialog";
 import { RequestEditor } from "./RequestEditor";
-import {
-  runRequestScript,
-  type ScriptTestResult,
-} from "./requestScripts";
+import type { ScriptTestResult } from "./requestScripts";
 import { ResponsePanel } from "./ResponsePanel";
-import { VariablesDialog } from "./VariablesDialog";
+import { PostmanHeader } from "./PostmanHeader";
+import { PostmanSidebar } from "./PostmanSidebar";
+import {
+  WorkspaceDialogs,
+  type ContainerEditorState,
+} from "./WorkspaceDialogs";
 import {
   clearHistory,
   loadActiveEnvironmentId,
@@ -66,7 +52,6 @@ import {
   loadEnvironments,
   loadHistory,
   loadLayout,
-  pushHistory,
   removeHistoryEntry,
   saveActiveEnvironmentId,
   saveCookies,
@@ -76,348 +61,25 @@ import {
   type PostmanEnvironment,
   type PostmanHistoryEntry,
 } from "./postmanStorage";
-import { DEFAULT_HTTP_TIMEOUT_MS } from "../../../../shared/postman";
-
-const LAST_SELECTION_KEY = "postman.lastSelection";
-const SAVE_DEBOUNCE_MS = 500;
-const DEFAULT_SIDEBAR_WIDTH = 264;
-const MIN_SIDEBAR_WIDTH = 200;
-const MAX_SIDEBAR_WIDTH = 640;
-const DEFAULT_REQUEST_PCT = 55;
-const MIN_REQUEST_PCT = 20;
-const MAX_REQUEST_PCT = 80;
-
-function clampSidebarWidth(width: number): number {
-  return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width));
-}
-
-function clampRequestPct(pct: number): number {
-  return Math.min(MAX_REQUEST_PCT, Math.max(MIN_REQUEST_PCT, pct));
-}
-
-interface PromptState {
-  title: string;
-  label: string;
-  initialValue: string;
-  confirmLabel?: string;
-  onConfirm: (value: string) => void;
-}
-
-interface ConfirmState {
-  title: string;
-  message: string;
-  confirmLabel?: string;
-  danger?: boolean;
-  onConfirm: () => void;
-}
-
-function readLastSelection(): PendingRequestRef | null {
-  try {
-    const raw = localStorage.getItem(LAST_SELECTION_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<PendingRequestRef>;
-    if (
-      typeof parsed.collectionId === "string" &&
-      typeof parsed.requestId === "string"
-    ) {
-      return {
-        collectionId: parsed.collectionId,
-        requestId: parsed.requestId,
-      };
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function writeLastSelection(selection: PendingRequestRef | null): void {
-  try {
-    if (selection) {
-      localStorage.setItem(LAST_SELECTION_KEY, JSON.stringify(selection));
-    } else {
-      localStorage.removeItem(LAST_SELECTION_KEY);
-    }
-  } catch {
-    // Private mode etc. — selection just won't persist.
-  }
-}
-
-function collectFolderIds(nodes: CollectionNode[], result: string[]): void {
-  for (const node of nodes) {
-    if (node.kind === "folder") {
-      result.push(node.id);
-      collectFolderIds(node.items, result);
-    }
-  }
-}
-
-function allFolderIds(collections: PostmanCollection[]): string[] {
-  const ids: string[] = [];
-  for (const collection of collections) collectFolderIds(collection.items, ids);
-  return ids;
-}
-
-function safeFileName(name: string): string {
-  const cleaned = name
-    .replace(/[\\/:*?"<>|]+/g, "_")
-    .trim()
-    .slice(0, 80);
-  return cleaned === "" ? "request" : cleaned;
-}
-
-/** Append a note about variables that stayed unexpanded in an exported cURL. */
-function unresolvedNote(unresolved: string[]): string {
-  if (unresolved.length === 0) return "";
-  return ` (unresolved: ${formatUnresolvedVariables(unresolved)})`;
-}
-
-function variablesToRecord(items: HttpKeyValue[]): Record<string, string> {
-  const result: Record<string, string> = Object.create(null) as Record<
-    string,
-    string
-  >;
-  for (const item of items) {
-    if (item.enabled && item.key) result[item.key] = item.value;
-  }
-  return result;
-}
-
-function recordToVariables(
-  current: HttpKeyValue[],
-  next: Record<string, string>,
-): HttpKeyValue[] {
-  const original = variablesToRecord(current);
-  const result = current.flatMap((item) => {
-    if (!item.enabled) return [item];
-    if (!Object.prototype.hasOwnProperty.call(next, item.key)) return [];
-    if (next[item.key] === item.value) return [item];
-    return [{ ...item, value: next[item.key] }];
-  });
-  for (const [key, value] of Object.entries(next)) {
-    if (!Object.prototype.hasOwnProperty.call(original, key)) {
-      result.push(makeKeyValue(key, value));
-    }
-  }
-  return result;
-}
-
-function variablesEqual(left: HttpKeyValue[], right: HttpKeyValue[]): boolean {
-  return (
-    left.length === right.length &&
-    left.every((item, index) => {
-      const other = right[index];
-      return (
-        item.id === other.id &&
-        item.key === other.key &&
-        item.value === other.value &&
-        item.enabled === other.enabled
-      );
-    })
-  );
-}
-
-function joinScripts(scripts: Array<string | undefined>): string {
-  return scripts.filter((script) => script?.trim()).join("\n\n");
-}
-
-function defaultSettings() {
-  return { verifyTls: true, timeoutMs: DEFAULT_HTTP_TIMEOUT_MS };
-}
-
-function inheritedAuthFor(
-  collection: PostmanCollection | null,
-  folders: CollectionFolder[],
-): HttpAuth {
-  let auth: HttpAuth = collection?.auth ?? { mode: "none" };
-  for (const folder of folders) {
-    if (folder.auth && folder.auth.mode !== "inherit") auth = folder.auth;
-  }
-  return auth;
-}
-
-function inheritedSettingsFor(
-  collection: PostmanCollection | null,
-  folders: CollectionFolder[],
-): HttpRequestSettings {
-  let settings = collection?.settings ?? defaultSettings();
-  for (const folder of folders) {
-    if (folder.settings) settings = folder.settings;
-  }
-  return settings;
-}
-
-function requestWithContainerSettings(
-  request: HttpRequestDef,
-  collection: PostmanCollection | null,
-  folders: CollectionFolder[],
-): HttpRequestDef {
-  const requestSettings = request.settings ?? defaultSettings();
-  return {
-    ...request,
-    auth:
-      request.auth.mode === "inherit"
-        ? inheritedAuthFor(collection, folders)
-        : request.auth,
-    settings: request.inheritSettings
-      ? inheritedSettingsFor(collection, folders)
-      : requestSettings,
-  };
-}
-
-function containerEditorValue(
-  container: PostmanCollection | CollectionFolder,
-  isCollection: boolean,
-): ContainerEditorValue {
-  return {
-    name: container.name,
-    description: container.description,
-    variables: container.variables ?? [],
-    auth: container.auth ?? {
-      mode: isCollection ? "none" : "inherit",
-    },
-    settings: container.settings ?? defaultSettings(),
-    preRequestScript: container.preRequestScript ?? "",
-    postResponseScript: container.postResponseScript ?? "",
-  };
-}
-
-function cookieDomainMatches(domain: string, hostname: string): boolean {
-  const normalizedDomain = domain.toLowerCase().replace(/^\./, "");
-  const normalizedHost = hostname.toLowerCase().replace(/\.$/, "");
-  return (
-    normalizedHost === normalizedDomain ||
-    normalizedHost.endsWith(`.${normalizedDomain}`)
-  );
-}
-
-function cookiePathMatches(cookiePath: string, requestPath: string): boolean {
-  if (!cookiePath.startsWith("/")) return false;
-  if (requestPath === cookiePath) return true;
-  if (!requestPath.startsWith(cookiePath)) return false;
-  if (cookiePath.endsWith("/")) return true;
-  return requestPath[cookiePath.length] === "/";
-}
-
-function getRequestCookies(url: string, cookies: PostmanCookie[]): string {
-  try {
-    const parsed = new URL(url);
-    return cookies
-      .filter((cookie) => {
-        if (cookie.expiresAt !== null && cookie.expiresAt <= Date.now()) {
-          return false;
-        }
-        if (cookie.secure && parsed.protocol !== "https:") return false;
-        return (
-          cookieDomainMatches(cookie.domain, parsed.hostname) &&
-          cookiePathMatches(cookie.path || "/", parsed.pathname || "/")
-        );
-      })
-      .map((cookie) => `${cookie.name}=${cookie.value}`)
-      .join("; ");
-  } catch {
-    return "";
-  }
-}
-
-function parseSetCookieHeaders(
-  headers: HttpResponseData["headers"],
-  requestUrl: string,
-  existing: PostmanCookie[],
-): PostmanCookie[] {
-  let hostname = "";
-  try {
-    hostname = new URL(requestUrl).hostname;
-  } catch {
-    return existing;
-  }
-  let next = existing.filter(
-    (cookie) => cookie.expiresAt === null || cookie.expiresAt > Date.now(),
-  );
-
-  for (const header of headers) {
-    if (header.key.toLowerCase() !== "set-cookie") continue;
-    const parts = header.value.split(";").map((part) => part.trim());
-    const separator = parts[0]?.indexOf("=") ?? -1;
-    if (separator <= 0) continue;
-    const name = parts[0].slice(0, separator).trim();
-    const value = parts[0].slice(separator + 1).trim();
-    let domain = hostname;
-    let path = "/";
-    let expiresAt: number | null = null;
-    let secure = false;
-    let httpOnly = false;
-    let sameSite: PostmanCookie["sameSite"];
-
-    for (const attribute of parts.slice(1)) {
-      const equal = attribute.indexOf("=");
-      const key = (equal >= 0 ? attribute.slice(0, equal) : attribute)
-        .trim()
-        .toLowerCase();
-      const attributeValue =
-        equal >= 0 ? attribute.slice(equal + 1).trim() : "";
-      if (key === "domain") domain = attributeValue.replace(/^\./, "");
-      if (key === "path" && attributeValue) path = attributeValue;
-      if (key === "expires") {
-        const timestamp = Date.parse(attributeValue);
-        if (Number.isFinite(timestamp)) expiresAt = timestamp;
-      }
-      if (key === "max-age") {
-        const seconds = Number(attributeValue);
-        if (Number.isFinite(seconds)) {
-          expiresAt =
-            seconds <= 0 ? 0 : Date.now() + Math.max(0, seconds) * 1000;
-        }
-      }
-      if (key === "secure") secure = true;
-      if (key === "httponly") httpOnly = true;
-      if (key === "samesite") {
-        const normalized = attributeValue.toLowerCase();
-        if (normalized === "strict" || normalized === "lax") {
-          sameSite = normalized;
-        } else if (normalized === "none") {
-          sameSite = "none";
-        }
-      }
-    }
-
-    if (expiresAt !== null && expiresAt <= Date.now()) {
-      next = next.filter(
-        (cookie) =>
-          !(
-            cookie.domain === domain &&
-            cookie.path === path &&
-            cookie.name === name
-          ),
-      );
-      continue;
-    }
-
-    const cookie: PostmanCookie = {
-      id: `cookie_${domain}_${path}_${name}`,
-      domain,
-      path,
-      name,
-      value,
-      secure,
-      httpOnly,
-      expiresAt,
-      sameSite,
-    };
-    next = [
-      ...next.filter(
-        (entry) =>
-          !(
-            entry.domain === domain &&
-            entry.path === path &&
-            entry.name === name
-          ),
-      ),
-      cookie,
-    ];
-  }
-  return next;
-}
+import { performSend } from "./sendRequest";
+import {
+  DEFAULT_REQUEST_PCT,
+  DEFAULT_SIDEBAR_WIDTH,
+  SAVE_DEBOUNCE_MS,
+  allFolderIds,
+  clampRequestPct,
+  clampSidebarWidth,
+  collectFolderIds,
+  inheritedAuthFor,
+  inheritedSettingsFor,
+  readLastSelection,
+  requestWithContainerSettings,
+  safeFileName,
+  unresolvedNote,
+  writeLastSelection,
+  type ConfirmState,
+  type PromptState,
+} from "./workspaceHelpers";
 
 export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const [collections, setCollections] = useState<PostmanCollection[]>([]);
@@ -443,10 +105,8 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const [environmentsOpen, setEnvironmentsOpen] = useState(false);
   const [cookiesOpen, setCookiesOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [containerEditor, setContainerEditor] = useState<{
-    collectionId: string;
-    nodeId: string | null;
-  } | null>(null);
+  const [containerEditor, setContainerEditor] =
+    useState<ContainerEditorState | null>(null);
   const [environments, setEnvironments] = useState<PostmanEnvironment[]>(() =>
     loadEnvironments(),
   );
@@ -819,10 +479,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     return created;
   }
 
-  function addRequest(
-    collectionId: string,
-    parentId: string | null,
-  ): void {
+  function addRequest(collectionId: string, parentId: string | null): void {
     const collection = collectionsRef.current.find(
       (candidate) => candidate.id === collectionId,
     );
@@ -903,7 +560,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   }
 
   function saveContainer(
-    editor: NonNullable<typeof containerEditor>,
+    editor: ContainerEditorState,
     value: ContainerEditorValue,
   ): void {
     const collection = collectionsRef.current.find(
@@ -935,7 +592,10 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     setContainerEditor(null);
   }
 
-  function duplicateNodeInCollection(collectionId: string, nodeId: string): void {
+  function duplicateNodeInCollection(
+    collectionId: string,
+    nodeId: string,
+  ): void {
     const collection = collectionsRef.current.find(
       (candidate) => candidate.id === collectionId,
     );
@@ -1173,11 +833,9 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         selectedCollection,
         selectedFolderPath,
       );
-      const resolved = resolveRequestVariables(
-        request,
-        variableScope,
-        { dynamic: false },
-      );
+      const resolved = resolveRequestVariables(request, variableScope, {
+        dynamic: false,
+      });
       await api.copyText(toCurl(resolved.request, format));
       addToast(
         `${format === "bash" ? "Linux/macOS" : "Windows"} cURL command copied to clipboard${unresolvedNote(resolved.unresolved)}`,
@@ -1195,17 +853,17 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         selectedCollection,
         selectedFolderPath,
       );
-      const resolved = resolveRequestVariables(
-        request,
-        variableScope,
-        { dynamic: false },
-      );
+      const resolved = resolveRequestVariables(request, variableScope, {
+        dynamic: false,
+      });
       const filePath = await api.savePostmanCurl(
         `${safeFileName(selectedItem.name)}.curl.txt`,
         toCurl(resolved.request, format),
       );
       if (filePath)
-        addToast(`cURL command saved to ${filePath}${unresolvedNote(resolved.unresolved)}`);
+        addToast(
+          `cURL command saved to ${filePath}${unresolvedNote(resolved.unresolved)}`,
+        );
     } catch (error) {
       addToast(errorMessage(error), "error");
     }
@@ -1219,11 +877,9 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         selectedCollection,
         selectedFolderPath,
       );
-      const resolved = resolveRequestVariables(
-        request,
-        variableScope,
-        { dynamic: false },
-      );
+      const resolved = resolveRequestVariables(request, variableScope, {
+        dynamic: false,
+      });
       await api.copyText(generateCode(resolved.request, language));
       addToast(
         `${codeLanguageOption(language).label} snippet copied to clipboard${unresolvedNote(resolved.unresolved)}`,
@@ -1241,11 +897,9 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         selectedCollection,
         selectedFolderPath,
       );
-      const resolved = resolveRequestVariables(
-        request,
-        variableScope,
-        { dynamic: false },
-      );
+      const resolved = resolveRequestVariables(request, variableScope, {
+        dynamic: false,
+      });
       const filePath = await api.savePostmanCode(
         `${safeFileName(selectedItem.name)}${codeLanguageOption(language).extension}`,
         generateCode(resolved.request, language),
@@ -1264,232 +918,30 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
    **************************************************************************/
 
   async function send(): Promise<void> {
-    const item = selectedItem;
-    const selection = selected;
-    if (item === null || selection === null || sending) return;
-
-    const sendId = `postman-${++sendCounter.current}`;
-    activeSendId.current = sendId;
-    setSending(true);
-    setSendError(null);
-    setResponse(null);
-    setSentRequest(null);
-    setTestSummary(null);
-    setScriptTests([]);
-    setConsoleOutput([]);
-
-    try {
-      const currentCollection = collectionsRef.current.find(
-        (collection) => collection.id === selection.collectionId,
-      );
-      if (!currentCollection) {
-        throw new Error("Selected collection no longer exists");
-      }
-
-      const folderPath =
-        findParentFolders(currentCollection.items, item.id) ?? [];
-      const requestForExecution = requestWithContainerSettings(
-        item.request,
-        currentCollection,
-        folderPath,
-      );
-      const folderVariables = folderPath.map((folder) => folder.variables ?? []);
-      const folderVariableRecords = folderVariables.map(variablesToRecord);
-      const collectionPreScript = joinScripts([
-        currentCollection.preRequestScript,
-        ...folderPath.map((folder) => folder.preRequestScript),
-        item.request.preRequestScript,
-      ]);
-      const preScript = await runRequestScript(
-        collectionPreScript,
-        {
-          request: requestForExecution,
-          globals: variablesToRecord(globalsRef.current),
-          environment: variablesToRecord(activeEnvironment?.variables ?? []),
-          collection: variablesToRecord(currentCollection.variables),
-          folders: folderVariableRecords,
-          requestName: item.name,
-          scriptType: "prerequest",
-        },
-      );
-      if (activeSendId.current !== sendId) return;
-      const preOutput = preScript.output;
-      if (preOutput.length > 0) setConsoleOutput([...preOutput]);
-      if (preScript.error) {
-        throw new Error(`Pre-request script failed: ${preScript.error}`);
-      }
-
-      const nextGlobals = recordToVariables(globalsRef.current, preScript.globals);
-      if (!variablesEqual(nextGlobals, globalsRef.current)) {
-        updateGlobals(nextGlobals);
-      }
-      const nextEnvironmentVariables = recordToVariables(
-        activeEnvironment?.variables ?? [],
-        preScript.environment,
-      );
-      if (
-        !variablesEqual(
-          nextEnvironmentVariables,
-          activeEnvironment?.variables ?? [],
-        )
-      ) {
-        updateEnvironmentVariables(
-          activeEnvironment?.id ?? null,
-          nextEnvironmentVariables,
-        );
-      }
-      const nextCollectionVariables = recordToVariables(
-        currentCollection.variables,
-        preScript.collection,
-      );
-      if (!variablesEqual(nextCollectionVariables, currentCollection.variables)) {
-        updateCollectionVariables(
-          selection.collectionId,
-          nextCollectionVariables,
-        );
-      }
-
-      const resolved = resolveRequestVariables(requestForExecution, {
-        globals: nextGlobals,
-        environment: nextEnvironmentVariables,
-        collection: nextCollectionVariables,
-        folders: folderVariables,
-        local: Object.entries(preScript.variables).map(([key, value]) =>
-          makeKeyValue(key, value),
-        ),
-      });
-      if (resolved.unresolved.length > 0) {
-        throw new Error(
-          `Unresolved variable${resolved.unresolved.length === 1 ? "" : "s"}: ${formatUnresolvedVariables(
-            resolved.unresolved,
-          )}`,
-        );
-      }
-
-      const cookieHeader = getRequestCookies(
-        buildUrl(resolved.request),
-        cookies,
-      );
-      const requestWithCookies =
-        cookieHeader === ""
-          ? resolved.request
-          : {
-              ...resolved.request,
-              headers: [
-                ...resolved.request.headers.filter(
-                  (header) =>
-                    header.enabled &&
-                    header.key.trim().toLowerCase() !== "cookie",
-                ),
-                makeKeyValue("Cookie", cookieHeader, true),
-              ],
-            };
-
-      const result = await api.sendPostmanRequest(requestWithCookies, sendId);
-      if (activeSendId.current !== sendId) return;
-      if (selectedRef.current?.requestId !== selection.requestId) return;
-      setSentRequest(requestWithCookies);
-      setResponse(result);
-      const nextCookies = parseSetCookieHeaders(
-        result.headers,
-        buildUrl(resolved.request),
-        cookies,
-      );
-      if (nextCookies !== cookies) {
-        setCookies(nextCookies);
-        saveCookies(nextCookies);
-      }
-      setHistory(
-        pushHistory({
-          name: item.name,
-          request: requestWithCookies,
-          response: result,
-          error: null,
-        }),
-      );
-
-      const postScript = await runRequestScript(
-        joinScripts([
-          currentCollection.postResponseScript,
-          ...folderPath.map((folder) => folder.postResponseScript),
-          item.request.postResponseScript,
-        ]),
-        {
-          request: requestWithCookies,
-          globals: variablesToRecord(globalsRef.current),
-          environment: variablesToRecord(nextEnvironmentVariables),
-          collection: variablesToRecord(nextCollectionVariables),
-          folders: folderVariableRecords,
-          response: result,
-          requestName: item.name,
-          scriptType: "test",
-        },
-      );
-      if (activeSendId.current !== sendId) return;
-      setScriptTests(postScript.tests);
-      if (postScript.output.length > 0) {
-        setConsoleOutput([...preOutput, ...postScript.output]);
-      }
-      if (postScript.error) {
-        throw new Error(`Post-response script failed: ${postScript.error}`);
-      }
-      const finalGlobals = recordToVariables(globalsRef.current, postScript.globals);
-      if (!variablesEqual(finalGlobals, globalsRef.current)) {
-        updateGlobals(finalGlobals);
-      }
-      const finalEnvironmentVariables = recordToVariables(
-        nextEnvironmentVariables,
-        postScript.environment,
-      );
-      if (!variablesEqual(finalEnvironmentVariables, nextEnvironmentVariables)) {
-        updateEnvironmentVariables(
-          activeEnvironment?.id ?? null,
-          finalEnvironmentVariables,
-        );
-      }
-      const finalCollectionVariables = recordToVariables(
-        nextCollectionVariables,
-        postScript.collection,
-      );
-      if (!variablesEqual(finalCollectionVariables, nextCollectionVariables)) {
-        updateCollectionVariables(
-          selection.collectionId,
-          finalCollectionVariables,
-        );
-      }
-      if (postScript.tests.length > 0) {
-        const passed = postScript.tests.filter((test) => test.passed).length;
-        const failed = postScript.tests.length - passed;
-        const failureDetails = postScript.tests
-          .filter((test) => !test.passed)
-          .map((test) => `${test.name}: ${test.message ?? "failed"}`)
-          .join("; ");
-        setTestSummary({
-          text: `Post-response tests: ${passed} passed, ${failed} failed${
-            failureDetails ? ` — ${failureDetails}` : ""
-          }`,
-          failed: failed > 0,
-        });
-      }
-    } catch (error) {
-      if (activeSendId.current !== sendId) return;
-      if (error instanceof Error && error.name === "AbortError") return;
-      const message = errorMessage(error);
-      setSendError(message);
-      setHistory(
-        pushHistory({
-          name: item.name,
-          request: item.request,
-          response: null,
-          error: message,
-        }),
-      );
-    } finally {
-      if (activeSendId.current === sendId) {
-        activeSendId.current = null;
-        setSending(false);
-      }
-    }
+    await performSend({
+      item: selectedItem,
+      selection: selected,
+      sending,
+      sendCounter,
+      activeSendId,
+      collectionsRef,
+      selectedRef,
+      globalsRef,
+      activeEnvironment,
+      cookies,
+      setSending,
+      setSendError,
+      setResponse,
+      setSentRequest,
+      setTestSummary,
+      setScriptTests,
+      setConsoleOutput,
+      setCookies,
+      setHistory,
+      updateGlobals,
+      updateEnvironmentVariables,
+      updateCollectionVariables,
+    });
   }
 
   const sendRef = useRef(send);
@@ -1548,118 +1000,50 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const resizeRequest = useCallback((delta: number) => {
     const height = postmanMainRef.current?.clientHeight ?? 0;
     if (height <= 0) return;
-    setRequestPct((pct) =>
-      clampRequestPct(pct + (delta / height) * 100),
-    );
+    setRequestPct((pct) => clampRequestPct(pct + (delta / height) * 100));
   }, []);
+
+  const headerTitle = selectedItem?.name ?? "Postman";
+  const headerSubtitle =
+    selectedItem !== null && selectedCollection !== null
+      ? `${selectedCollection.name} · ${selectedItem.request.method} ${selectedItem.request.url || "no URL"}`
+      : "Compose HTTP requests, keep them in collections, and exchange Postman or cURL formats.";
 
   return (
     <>
       <div className="app">
-        <aside
-          className="sidebar postman-sidebar"
-          style={{ width: sidebarWidth }}
-        >
-          <div className="sidebar-header">
-            <span className="logo">✦</span> Postman
-            <span className="spacer" />
-            <div className="postman-sidebar-actions">
-              <button
-                type="button"
-                className="icon-btn"
-                title="Global & collection variables"
-                onClick={() => setVariablesOpen(true)}
-              >
-                {"{ }"}
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                title="Environments"
-                onClick={() => setEnvironmentsOpen(true)}
-              >
-                ENV
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                title="Cookies"
-                onClick={() => setCookiesOpen(true)}
-              >
-                Cookie
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                title="History"
-                onClick={() => setHistoryOpen(true)}
-              >
-                History
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                title="Back to product picker"
-                onClick={onClose}
-              >
-                ←
-              </button>
-            </div>
-          </div>
-
-          <div className="product-row">
-            <button
-              type="button"
-              className="btn btn-primary btn-block"
-              onClick={newRequest}
-            >
-              + New request
-            </button>
-          </div>
-          <div className="product-row">
-            <button type="button" className="btn btn-block" onClick={newCollection}>
-              New collection
-            </button>
-            <button
-              type="button"
-              className="btn"
-              title="Import Postman collections or .http files"
-              onClick={() => void importCollections()}
-            >
-              Import
-            </button>
-          </div>
-
-          <div className="sidebar-label">Collections</div>
-          <div className="conn-list postman-collections">
-            {loading ? (
-              <div className="conn-empty">Loading…</div>
-            ) : (
-              <CollectionTree
-                collections={collections}
-                activeCollectionId={activeCollectionId}
-                selectedRequestId={selected?.requestId ?? null}
-                expanded={expanded}
-                onSelectCollection={selectCollection}
-                onSelectRequest={selectRequest}
-                onToggleFolder={toggleFolder}
-                onAddRequest={addRequest}
-                onAddFolder={addFolder}
-                onRenameCollection={promptRenameCollection}
-                onEditCollection={(id) => editContainer(id, null)}
-                onEditFolder={(collectionId, nodeId) =>
-                  editContainer(collectionId, nodeId)
-                }
-                onRenameNode={promptRenameNode}
-                onDuplicateNode={duplicateNodeInCollection}
-                onMoveNode={moveNodeInCollection}
-                onDeleteCollection={deleteCollection}
-                onDeleteNode={deleteNode}
-                onExportCollection={(id) => void exportCollection(id)}
-              />
-            )}
-          </div>
-        </aside>
+        <PostmanSidebar
+          sidebarWidth={sidebarWidth}
+          loading={loading}
+          collections={collections}
+          activeCollectionId={activeCollectionId}
+          selectedRequestId={selected?.requestId ?? null}
+          expanded={expanded}
+          onClose={onClose}
+          onOpenVariables={() => setVariablesOpen(true)}
+          onOpenEnvironments={() => setEnvironmentsOpen(true)}
+          onOpenCookies={() => setCookiesOpen(true)}
+          onOpenHistory={() => setHistoryOpen(true)}
+          onNewRequest={newRequest}
+          onNewCollection={newCollection}
+          onImportCollections={() => void importCollections()}
+          onSelectCollection={selectCollection}
+          onSelectRequest={selectRequest}
+          onToggleFolder={toggleFolder}
+          onAddRequest={addRequest}
+          onAddFolder={addFolder}
+          onRenameCollection={promptRenameCollection}
+          onEditCollection={(id) => editContainer(id, null)}
+          onEditFolder={(collectionId, nodeId) =>
+            editContainer(collectionId, nodeId)
+          }
+          onRenameNode={promptRenameNode}
+          onDuplicateNode={duplicateNodeInCollection}
+          onMoveNode={moveNodeInCollection}
+          onDeleteCollection={deleteCollection}
+          onDeleteNode={deleteNode}
+          onExportCollection={(id) => void exportCollection(id)}
+        />
 
         <ResizeHandle
           orientation="vertical"
@@ -1669,89 +1053,22 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         />
 
         <main className="workspace postman-workspace">
-          <header className="ws-header">
-            <div className="ws-header-title">
-              <h1 className="ws-title">{selectedItem?.name ?? "Postman"}</h1>
-              <div className="ws-sub">
-                {selectedItem !== null && selectedCollection !== null
-                  ? `${selectedCollection.name} · ${selectedItem.request.method} ${selectedItem.request.url || "no URL"}`
-                  : "Compose HTTP requests, keep them in collections, and exchange Postman or cURL formats."}
-              </div>
-            </div>
-            <div className="ws-actions">
-              <select
-                className="input postman-environment-select"
-                value={activeEnvironmentId ?? ""}
-                title="Active environment"
-                onChange={(event) => {
-                  const id = event.target.value || null;
-                  setActiveEnvironmentId(id);
-                  saveActiveEnvironmentId(id);
-                }}
-              >
-                <option value="">No environment</option>
-                {environments.map((environment) => (
-                  <option key={environment.id} value={environment.id}>
-                    {environment.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setCurlOpen(true)}
-              >
-                Import cURL
-              </button>
-              {selectedItem !== null && (
-                <>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={promptRenameSelected}
-                  >
-                    Rename
-                  </button>
-                  <div
-                    className="postman-curl-format"
-                    role="group"
-                    aria-label="cURL format for export"
-                  >
-                    <button
-                      type="button"
-                      className={`postman-curl-format-btn${
-                        curlFormat === "windows" ? " active" : ""
-                      }`}
-                      title="Windows (cmd.exe)"
-                      onClick={() => setCurlFormat("windows")}
-                    >
-                      Windows
-                    </button>
-                    <button
-                      type="button"
-                      className={`postman-curl-format-btn${
-                        curlFormat === "bash" ? " active" : ""
-                      }`}
-                      title="Linux / macOS (bash)"
-                      onClick={() => setCurlFormat("bash")}
-                    >
-                      Linux
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn"
-                    title={`Copy cURL for ${
-                      curlFormat === "windows" ? "Windows" : "Linux/macOS"
-                    }`}
-                    onClick={() => void copyCurl(curlFormat)}
-                  >
-                    Copy cURL
-                  </button>
-                </>
-              )}
-            </div>
-          </header>
+          <PostmanHeader
+            title={headerTitle}
+            subtitle={headerSubtitle}
+            environments={environments}
+            activeEnvironmentId={activeEnvironmentId}
+            hasSelectedRequest={selectedItem !== null}
+            curlFormat={curlFormat}
+            onEnvironmentChange={(id) => {
+              setActiveEnvironmentId(id);
+              saveActiveEnvironmentId(id);
+            }}
+            onOpenCurl={() => setCurlOpen(true)}
+            onRenameSelected={promptRenameSelected}
+            onCurlFormatChange={setCurlFormat}
+            onCopyCurl={(format) => void copyCurl(format)}
+          />
 
           {loading ? (
             <div className="empty-state postman-empty">
@@ -1830,65 +1147,33 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         </main>
       </div>
 
-      <EnvironmentsDialog
-        open={environmentsOpen}
+      <WorkspaceDialogs
+        environmentsOpen={environmentsOpen}
         environments={environments}
-        activeId={activeEnvironmentId}
-        onChange={(next) => {
+        activeEnvironmentId={activeEnvironmentId}
+        onEnvironmentsChange={(next) => {
           setEnvironments(next);
           saveEnvironments(next);
         }}
-        onActiveChange={(id) => {
+        onActiveEnvironmentChange={(id) => {
           setActiveEnvironmentId(id);
           saveActiveEnvironmentId(id);
         }}
-        onClose={() => setEnvironmentsOpen(false)}
-      />
-      {containerEditor &&
-        (() => {
-          const collection = collections.find(
-            (candidate) => candidate.id === containerEditor.collectionId,
-          );
-          const node =
-            collection && containerEditor.nodeId
-              ? findNode(collection.items, containerEditor.nodeId)
-              : null;
-          if (!collection) {
-            return null;
-          }
-          const isCollection = containerEditor.nodeId === null;
-          let value: ContainerEditorValue;
-          if (isCollection) {
-            value = containerEditorValue(collection, true);
-          } else if (node?.kind === "folder") {
-            value = containerEditorValue(node, false);
-          } else {
-            return null;
-          }
-          return (
-            <CollectionSettingsDialog
-              key={`${containerEditor.collectionId}:${containerEditor.nodeId ?? "collection"}`}
-              title={isCollection ? "Collection details" : "Folder details"}
-              allowInherit={!isCollection}
-              value={value}
-              onSave={(next) => saveContainer(containerEditor, next)}
-              onClose={() => setContainerEditor(null)}
-            />
-          );
-        })()}
-      <CookiesDialog
-        open={cookiesOpen}
+        onCloseEnvironments={() => setEnvironmentsOpen(false)}
+        containerEditor={containerEditor}
+        collections={collections}
+        onSaveContainer={saveContainer}
+        onCloseContainer={() => setContainerEditor(null)}
+        cookiesOpen={cookiesOpen}
         cookies={cookies}
-        onChange={(next) => {
+        onCookiesChange={(next) => {
           setCookies(next);
           saveCookies(next);
         }}
-        onClose={() => setCookiesOpen(false)}
-      />
-      <HistoryDialog
-        open={historyOpen}
-        entries={history}
-        onRestore={(request) => {
+        onCloseCookies={() => setCookiesOpen(false)}
+        historyOpen={historyOpen}
+        history={history}
+        onRestoreHistory={(request) => {
           if (selected !== null) {
             updateSelectedRequest(() => request);
           } else {
@@ -1904,55 +1189,29 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
           setHistoryOpen(false);
           addToast("Request restored from history");
         }}
-        onRemove={(id) => setHistory(removeHistoryEntry(id))}
-        onClear={() => {
+        onRemoveHistory={(id) => setHistory(removeHistoryEntry(id))}
+        onClearHistory={() => {
           clearHistory();
           setHistory([]);
         }}
-        onClose={() => setHistoryOpen(false)}
-      />
-      <CurlDialog
-        open={curlOpen}
-        onClose={() => setCurlOpen(false)}
-        onImport={importCurl}
-      />
-      <VariablesDialog
-        open={variablesOpen}
+        onCloseHistory={() => setHistoryOpen(false)}
+        curlOpen={curlOpen}
+        onCloseCurl={() => setCurlOpen(false)}
+        onImportCurl={importCurl}
+        variablesOpen={variablesOpen}
         globals={globals}
-        collection={variableCollection}
+        variableCollection={variableCollection}
         onGlobalsChange={updateGlobals}
         onCollectionChange={(items) => {
           const collection = selectedCollection ?? activeCollection;
           if (collection) updateCollectionVariables(collection.id, items);
         }}
-        onClose={() => setVariablesOpen(false)}
+        onCloseVariables={() => setVariablesOpen(false)}
+        prompt={prompt}
+        onPromptClose={() => setPrompt(null)}
+        confirm={confirm}
+        onConfirmCancel={() => setConfirm(null)}
       />
-      {prompt !== null && (
-        <PromptDialog
-          title={prompt.title}
-          label={prompt.label}
-          initialValue={prompt.initialValue}
-          confirmLabel={prompt.confirmLabel}
-          onConfirm={(value) => {
-            prompt.onConfirm(value);
-            setPrompt(null);
-          }}
-          onClose={() => setPrompt(null)}
-        />
-      )}
-      {confirm !== null && (
-        <ConfirmDialog
-          title={confirm.title}
-          message={confirm.message}
-          confirmLabel={confirm.confirmLabel}
-          danger={confirm.danger}
-          onConfirm={() => {
-            confirm.onConfirm();
-            setConfirm(null);
-          }}
-          onCancel={() => setConfirm(null)}
-        />
-      )}
     </>
   );
 }
