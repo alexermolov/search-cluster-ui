@@ -45,7 +45,19 @@ export function CollectionTree({ collections, ...handlers }: Props) {
       {collections.length > 0 && filteredCollections.length === 0 && (
         <div className="conn-empty">No matching collection or request.</div>
       )}
-      {filteredCollections.map((collection) => (
+      {filteredCollections.map((collection) => {
+        const normalizedQuery = query.trim().toLowerCase();
+        const nameMatches =
+          normalizedQuery === "" ||
+          collection.name.toLowerCase().includes(normalizedQuery);
+        // When only a nested request matches, hide sibling nodes that don't.
+        const visibleItems =
+          normalizedQuery === "" || nameMatches
+            ? collection.items
+            : collection.items.filter((item) =>
+                containsMatchingNode(item, normalizedQuery),
+              );
+        return (
         <div className="postman-collection" key={collection.id}>
           <div
             className={`postman-tree-row postman-collection-row${
@@ -120,7 +132,7 @@ export function CollectionTree({ collections, ...handlers }: Props) {
                 Empty collection
               </div>
             )}
-            {collection.items.map((node) => (
+            {visibleItems.map((node) => (
               <CollectionTreeNode
                 key={node.id}
                 collectionId={collection.id}
@@ -139,18 +151,15 @@ export function CollectionTree({ collections, ...handlers }: Props) {
                 onDuplicateNode={handlers.onDuplicateNode}
                 onMoveNode={handlers.onMoveNode}
                 onDeleteNode={handlers.onDeleteNode}
-                query={
-                  collection.name.toLowerCase().includes(query.trim().toLowerCase())
-                    ? ""
-                    : query
-                }
+                query={nameMatches ? "" : query}
                 draggedNodeId={draggedNodeId}
                 setDraggedNodeId={setDraggedNodeId}
               />
             ))}
           </div>
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

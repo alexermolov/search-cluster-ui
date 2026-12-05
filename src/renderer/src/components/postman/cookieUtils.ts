@@ -53,9 +53,11 @@ export function parseSetCookieHeaders(
   let next = existing.filter(
     (cookie) => cookie.expiresAt === null || cookie.expiresAt > Date.now(),
   );
+  let changed = next.length !== existing.length;
 
   for (const header of headers) {
     if (header.key.toLowerCase() !== "set-cookie") continue;
+    changed = true;
     const parts = header.value.split(";").map((part) => part.trim());
     const separator = parts[0]?.indexOf("=") ?? -1;
     if (separator <= 0) continue;
@@ -135,5 +137,5 @@ export function parseSetCookieHeaders(
       cookie,
     ];
   }
-  return next;
+  return changed ? next : existing;
 }

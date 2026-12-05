@@ -20,14 +20,15 @@ interface Props {
 const scriptCompletions: Completion[] = [
   { label: "pm.variables.get", type: "function", detail: "Read a variable" },
   { label: "pm.variables.set", type: "function", detail: "Set a temporary variable" },
-  { label: "pm.environment.get", type: "function", detail: "Read a collection variable" },
-  { label: "pm.environment.set", type: "function", detail: "Save a collection variable" },
-  { label: "pm.environment.unset", type: "function", detail: "Remove a collection variable" },
-  { label: "pm.collectionVariables.get", type: "function" },
-  { label: "pm.collectionVariables.set", type: "function" },
-  { label: "pm.globals.get", type: "function" },
-  { label: "pm.globals.set", type: "function" },
-  { label: "pm.globals.unset", type: "function" },
+  { label: "pm.environment.get", type: "function", detail: "Read an environment variable" },
+  { label: "pm.environment.set", type: "function", detail: "Save an environment variable" },
+  { label: "pm.environment.unset", type: "function", detail: "Remove an environment variable" },
+  { label: "pm.collectionVariables.get", type: "function", detail: "Read a collection variable" },
+  { label: "pm.collectionVariables.set", type: "function", detail: "Save a collection variable" },
+  { label: "pm.collectionVariables.unset", type: "function", detail: "Remove a collection variable" },
+  { label: "pm.globals.get", type: "function", detail: "Read a global variable" },
+  { label: "pm.globals.set", type: "function", detail: "Save a global variable" },
+  { label: "pm.globals.unset", type: "function", detail: "Remove a global variable" },
   { label: "pm.request", type: "variable", detail: "Current request" },
   { label: "pm.response", type: "variable", detail: "HTTP response (post-response only)" },
   { label: "pm.response.json()", type: "function", detail: "Parse JSON response" },
@@ -127,7 +128,8 @@ export function RequestScriptEditor({ label, value, onChange }: Props) {
       <div className="postman-script-context">
         <strong>Script context</strong>
         <span><code>pm.variables</code> temporary variables</span>
-        <span><code>pm.environment</code> collection variables (get/set/unset)</span>
+        <span><code>pm.environment</code> environment variables (get/set/unset)</span>
+        <span><code>pm.collectionVariables</code> collection variables (get/set/unset)</span>
         <span><code>pm.globals</code> global variables (get/set/unset)</span>
         <span><code>pm.request</code> current request</span>
         {label === "Post-response" && (

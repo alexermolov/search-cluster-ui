@@ -92,7 +92,16 @@ export async function performSend(deps: SendDependencies): Promise<void> {
     updateCollectionVariables,
   } = deps;
 
-  if (item === null || selection === null || sending) return;
+  if (
+    item === null ||
+    selection === null ||
+    sending ||
+    // Guard against duplicate sends (e.g. Ctrl+Enter or a double click) that
+    // fire before React re-renders `sending` to true.
+    activeSendId.current !== null
+  ) {
+    return;
+  }
 
   const sendId = `postman-${++sendCounter.current}`;
   activeSendId.current = sendId;

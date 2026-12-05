@@ -197,17 +197,19 @@ export function CollectionSettingsDialog({
             </div>
           )}
           <label className="field">
-            <span>Request timeout (ms)</span>
+            <span>Request timeout (s)</span>
             <input
               className="input"
               type="number"
               min={1}
-              value={settings.timeoutMs}
+              value={Math.max(1, Math.round(settings.timeoutMs / 1000))}
               onChange={(event) =>
                 update({
                   settings: {
                     ...settings,
-                    timeoutMs: Math.max(1, Number(event.target.value) || 1),
+                    timeoutMs:
+                      Math.max(1, Math.round(Number(event.target.value) || 1)) *
+                      1000,
                   },
                 })
               }
