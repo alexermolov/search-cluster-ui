@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import type { AvroProfile } from "../../../../shared/types";
 import { api, errorMessage } from "../../api";
+import { KafkaProfilesDialogShell } from "./KafkaProfilesDialogShell";
+import { generateId } from "./profileUtils";
 
 interface Props {
   profiles: AvroProfile[];
@@ -73,121 +75,50 @@ export function KafkaAvroProfilesDialog({
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
+    <KafkaProfilesDialogShell
+      title="Avro profiles"
+      profiles={profiles}
+      getId={(profile) => profile.id}
+      getSubtitle={() => "Avro schema"}
+      editingId={editingId}
+      onEdit={setEditingId}
+      onDelete={remove}
+      onNew={() => setEditingId("")}
+      onClose={onClose}
+      name={name}
+      onNameChange={setName}
+      canSave={!!name.trim() && !!schema.trim() && !parseError}
+      onSave={save}
+      onCancel={() => setEditingId(null)}
     >
-      <div className="modal kafka-profiles-modal">
-        <h2>Avro profiles</h2>
-
-        {profiles.length === 0 && editingId === null && (
-          <div className="muted" style={{ padding: "12px 0" }}>
-            No profiles yet. Click "New profile" to create one.
-          </div>
-        )}
-
-        {profiles.length > 0 && editingId === null && (
-          <div className="kafka-profiles-list">
-            {profiles.map((profile) => (
-              <div key={profile.id} className="kafka-profile-row">
-                <div className="kafka-profile-info">
-                  <strong>{profile.name}</strong>
-                  <span className="muted">Avro schema</span>
-                </div>
-                <div className="kafka-profile-actions">
-                  <button
-                    className="btn"
-                    onClick={() => setEditingId(profile.id)}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    className="btn btn-danger"
-                    onClick={() => remove(profile.id)}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {editingId !== null && (
-          <div className="kafka-profile-form">
-            <label className="field">
-              <span>Name</span>
-              <input
-                className="input"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Profile name"
-              />
-            </label>
-            <label className="field">
-              <span>Avro schema (JSON)</span>
-              <textarea
-                className="input mono"
-                value={schema}
-                onChange={(event) => setSchema(event.target.value)}
-                onBlur={() => void tryParse(schema)}
-                rows={8}
-                placeholder={`{\n  "type": "record",\n  "name": "User",\n  "fields": [\n    { "name": "id", "type": "long" },\n    { "name": "name", "type": "string" }\n  ]\n}`}
-                style={{
-                  minHeight: "140px",
-                  fontFamily: "monospace",
-                  fontSize: "12px",
-                }}
-              />
-            </label>
-            <button
-              className="btn"
-              onClick={() => void tryParse(schema)}
-              disabled={parsing || !schema.trim()}
-            >
-              {parsing ? "Validating…" : "Validate schema"}
-            </button>
-            {parseError && (
-              <div className="banner banner-error" style={{ marginTop: 4 }}>
-                {parseError}
-              </div>
-            )}
-            <div className="modal-footer">
-              <button className="btn" onClick={() => setEditingId(null)}>
-                Cancel
-              </button>
-              <button
-                className="btn btn-primary"
-                onClick={save}
-                disabled={!name.trim() || !schema.trim() || !!parseError}
-              >
-                Save
-              </button>
-            </div>
-          </div>
-        )}
-
-        {editingId === null && (
-          <div className="modal-footer">
-            <button className="btn" onClick={() => setEditingId("")}>
-              New profile
-            </button>
-            <button className="btn btn-primary" onClick={onClose}>
-              Close
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+      <label className="field">
+        <span>Avro schema (JSON)</span>
+        <textarea
+          className="input mono"
+          value={schema}
+          onChange={(event) => setSchema(event.target.value)}
+          onBlur={() => void tryParse(schema)}
+          rows={8}
+          placeholder={`{\n  "type": "record",\n  "name": "User",\n  "fields": [\n    { "name": "id", "type": "long" },\n    { "name": "name", "type": "string" }\n  ]\n}`}
+          style={{
+            minHeight: "140px",
+            fontFamily: "monospace",
+            fontSize: "12px",
+          }}
+        />
+      </label>
+      <button
+        className="btn"
+        onClick={() => void tryParse(schema)}
+        disabled={parsing || !schema.trim()}
+      >
+        {parsing ? "Validating…" : "Validate schema"}
+      </button>
+      {parseError && (
+        <div className="banner banner-error" style={{ marginTop: 4 }}>
+          {parseError}
+        </div>
+      )}
+    </KafkaProfilesDialogShell>
   );
-}
-
-function generateId(): string {
-  try {
-    return crypto.randomUUID();
-  } catch {
-    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-  }
 }

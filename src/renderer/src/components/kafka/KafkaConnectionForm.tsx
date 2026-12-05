@@ -31,14 +31,7 @@ function makeAuth(
   username: string,
   password: string,
 ): KafkaAuthConfig {
-  switch (mechanism) {
-    case "plain":
-      return { mechanism, username, password };
-    case "scram-sha-256":
-      return { mechanism, username, password };
-    case "scram-sha-512":
-      return { mechanism, username, password };
-  }
+  return { mechanism, username, password };
 }
 
 interface KafkaConnectionFormProps {

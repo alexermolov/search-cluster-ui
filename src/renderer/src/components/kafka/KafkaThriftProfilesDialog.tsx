@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
 import type { ThriftProfile } from "../../../../shared/types";
 import { api, errorMessage } from "../../api";
+import { KafkaProfilesDialogShell } from "./KafkaProfilesDialogShell";
+import { generateId } from "./profileUtils";
 
 interface Props {
   profiles: ThriftProfile[];
@@ -95,149 +97,82 @@ export function KafkaThriftProfilesDialog({
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
+    <KafkaProfilesDialogShell
+      title="Thrift decode profiles"
+      profiles={profiles}
+      getId={(profile) => profile.id}
+      getSubtitle={(profile) =>
+        `${profile.structName} · ${profile.protocol ?? "binary"}`
+      }
+      editingId={editingId}
+      onEdit={setEditingId}
+      onDelete={remove}
+      onNew={() => setEditingId("")}
+      onClose={onClose}
+      name={name}
+      onNameChange={setName}
+      canSave={!!name.trim() && !!idl.trim() && !!structName}
+      onSave={save}
+      onCancel={() => setEditingId(null)}
     >
-      <div className="modal kafka-profiles-modal">
-        <h2>Thrift decode profiles</h2>
-
-        {profiles.length === 0 && editingId === null && (
-          <div className="muted" style={{ padding: "12px 0" }}>
-            No profiles yet. Click "New profile" to create one.
-          </div>
-        )}
-
-        {profiles.length > 0 && editingId === null && (
-          <div className="kafka-profiles-list">
-            {profiles.map((profile) => (
-              <div key={profile.id} className="kafka-profile-row">
-                <div className="kafka-profile-info">
-                  <strong>{profile.name}</strong>
-                  <span className="muted">{profile.structName} · {profile.protocol ?? 'binary'}</span>
-                </div>
-                <div className="kafka-profile-actions">
-                  <button
-                    className="btn"
-                    onClick={() => setEditingId(profile.id)}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    className="btn btn-danger"
-                    onClick={() => remove(profile.id)}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
+      <label className="field">
+        <span>Thrift IDL contract</span>
+        <textarea
+          className="input mono"
+          value={idl}
+          onChange={(event) => setIdl(event.target.value)}
+          onBlur={() => void parseIdl(idl, structName)}
+          rows={8}
+          placeholder={`struct User {\n  1: required i32 id,\n  2: required string name\n}`}
+          style={{
+            minHeight: "140px",
+            fontFamily: "monospace",
+            fontSize: "12px",
+          }}
+        />
+      </label>
+      <button
+        className="btn"
+        onClick={() => void parseIdl(idl, structName)}
+        disabled={parsing || !idl.trim()}
+      >
+        {parsing ? "Parsing…" : "Parse structs"}
+      </button>
+      {parseError && (
+        <div className="banner banner-error" style={{ marginTop: 4 }}>
+          {parseError}
+        </div>
+      )}
+      {structs.length > 0 && (
+        <label className="field">
+          <span>Struct / Exception / Union</span>
+          <select
+            className="input"
+            value={structName}
+            onChange={(event) => setStructName(event.target.value)}
+          >
+            <option value="">— Select —</option>
+            {structs.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
             ))}
-          </div>
-        )}
-
-        {editingId !== null && (
-          <div className="kafka-profile-form">
-            <label className="field">
-              <span>Name</span>
-              <input
-                className="input"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Profile name"
-              />
-            </label>
-            <label className="field">
-              <span>Thrift IDL contract</span>
-              <textarea
-                className="input mono"
-                value={idl}
-                onChange={(event) => setIdl(event.target.value)}
-                onBlur={() => void parseIdl(idl, structName)}
-                rows={8}
-                placeholder={`struct User {\n  1: required i32 id,\n  2: required string name\n}`}
-                style={{
-                  minHeight: "140px",
-                  fontFamily: "monospace",
-                  fontSize: "12px",
-                }}
-              />
-            </label>
-            <button
-              className="btn"
-              onClick={() => void parseIdl(idl, structName)}
-              disabled={parsing || !idl.trim()}
-            >
-              {parsing ? "Parsing…" : "Parse structs"}
-            </button>
-            {parseError && (
-              <div className="banner banner-error" style={{ marginTop: 4 }}>
-                {parseError}
-              </div>
-            )}
-            {structs.length > 0 && (
-              <label className="field">
-                <span>Struct / Exception / Union</span>
-                <select
-                  className="input"
-                  value={structName}
-                  onChange={(event) => setStructName(event.target.value)}
-                >
-                  <option value="">— Select —</option>
-                  {structs.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <label className="field">
-              <span>Protocol</span>
-              <select
-                className="input"
-                value={protocol}
-                onChange={(event) => setProtocol(event.target.value as "binary" | "compact")}
-              >
-                <option value="binary">TBinaryProtocol</option>
-                <option value="compact">TCompactProtocol</option>
-              </select>
-            </label>
-            <div className="modal-footer">
-              <button className="btn" onClick={() => setEditingId(null)}>
-                Cancel
-              </button>
-              <button
-                className="btn btn-primary"
-                onClick={save}
-                disabled={!name.trim() || !idl.trim() || !structName}
-              >
-                Save
-              </button>
-            </div>
-          </div>
-        )}
-
-        {editingId === null && (
-          <div className="modal-footer">
-            <button className="btn" onClick={() => setEditingId("")}>
-              New profile
-            </button>
-            <button className="btn btn-primary" onClick={onClose}>
-              Close
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+          </select>
+        </label>
+      )}
+      <label className="field">
+        <span>Protocol</span>
+        <select
+          className="input"
+          value={protocol}
+          onChange={(event) =>
+            setProtocol(event.target.value as "binary" | "compact")
+          }
+        >
+          <option value="binary">TBinaryProtocol</option>
+          <option value="compact">TCompactProtocol</option>
+        </select>
+      </label>
+    </KafkaProfilesDialogShell>
   );
-}
-
-function generateId(): string {
-  try {
-    return crypto.randomUUID();
-  } catch {
-    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-  }
 }
