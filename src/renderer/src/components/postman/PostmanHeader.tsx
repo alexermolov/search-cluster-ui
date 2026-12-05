@@ -10,6 +10,7 @@ export interface PostmanHeaderProps {
   curlFormat: CurlFormat;
   onEnvironmentChange: (id: string | null) => void;
   onOpenCurl: () => void;
+  onOpenWebSocket: () => void;
   onRenameSelected: () => void;
   onCurlFormatChange: (format: CurlFormat) => void;
   onCopyCurl: (format: CurlFormat) => void;
@@ -24,6 +25,7 @@ export function PostmanHeader({
   curlFormat,
   onEnvironmentChange,
   onOpenCurl,
+  onOpenWebSocket,
   onRenameSelected,
   onCurlFormatChange,
   onCopyCurl,
@@ -50,6 +52,9 @@ export function PostmanHeader({
         </select>
         <button type="button" className="btn" onClick={onOpenCurl}>
           Import cURL
+        </button>
+        <button type="button" className="btn" onClick={onOpenWebSocket}>
+          WebSocket
         </button>
         {hasSelectedRequest && (
           <>

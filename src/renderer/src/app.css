@@ -5277,6 +5277,156 @@ button.dropdown-item {
     line-height: 1.5;
 }
 
+.postman-ws-modal {
+    width: 780px;
+    max-width: calc(100vw - 48px);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.postman-ws-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.postman-ws-header h2 {
+    margin: 0;
+}
+
+.postman-ws-status {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--text);
+    opacity: 0.8;
+}
+
+.postman-ws-status-open {
+    border-color: #2ea043;
+    color: #2ea043;
+    opacity: 1;
+}
+
+.postman-ws-status-connecting {
+    border-color: var(--accent);
+    color: var(--accent);
+    opacity: 1;
+}
+
+.postman-ws-status-closed {
+    border-color: #cf222e;
+    color: #cf222e;
+    opacity: 1;
+}
+
+.postman-ws-connect {
+    display: flex;
+    gap: 8px;
+}
+
+.postman-ws-url {
+    flex: 1;
+}
+
+.postman-ws-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+
+.postman-ws-headers summary {
+    cursor: pointer;
+    font-size: 12px;
+    opacity: 0.8;
+    margin-bottom: 6px;
+}
+
+.postman-ws-log {
+    height: 260px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+}
+
+.postman-ws-empty {
+    opacity: 0.6;
+    padding: 8px;
+}
+
+.postman-ws-message {
+    border-left: 3px solid var(--border);
+    padding: 4px 8px;
+}
+
+.postman-ws-sent {
+    border-left-color: var(--accent);
+}
+
+.postman-ws-received {
+    border-left-color: #2ea043;
+}
+
+.postman-ws-system {
+    border-left-color: #8b949e;
+    opacity: 0.8;
+}
+
+.postman-ws-error {
+    border-left-color: #cf222e;
+}
+
+.postman-ws-message-meta {
+    display: flex;
+    gap: 8px;
+    font-size: 11px;
+    opacity: 0.7;
+    margin-bottom: 2px;
+}
+
+.postman-ws-direction {
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.postman-ws-badge {
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 0 4px;
+}
+
+.postman-ws-payload {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: var(--mono);
+}
+
+.postman-ws-send {
+    display: flex;
+    gap: 8px;
+    align-items: stretch;
+}
+
+.postman-ws-draft {
+    flex: 1;
+    resize: vertical;
+}
+
+.postman-ws-send-btn {
+    align-self: stretch;
+}
+
 @media (max-width: 850px) {
     .postman-workspace .ws-header {
         align-items: flex-start;

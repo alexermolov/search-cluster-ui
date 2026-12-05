@@ -149,6 +149,10 @@ export const IPC = {
   PostmanCurlSave: 'postman:curl-save',
   PostmanResponseBodySave: 'postman:response-body-save',
   PostmanCodeSave: 'postman:code-save',
+  WebSocketConnect: 'websocket:connect',
+  WebSocketSend: 'websocket:send',
+  WebSocketClose: 'websocket:close',
+  WebSocketEvent: 'websocket:event',
 } as const
 
 /** Payload shape for creating or updating a connection. */
@@ -300,6 +304,22 @@ export interface SettingsUpdateInput {
  */
 export interface CancelInput {
   requestId: string
+}
+
+/** Streaming events emitted by a live WebSocket connection in the main process. */
+export type WebSocketEvent =
+  | { id: string; type: 'open' }
+  | { id: string; type: 'message'; data: string; binary: boolean }
+  | { id: string; type: 'close'; code: number; reason: string }
+  | { id: string; type: 'error'; message: string }
+
+export interface WebSocketConnectInput {
+  /** Caller-generated id used to route streaming events back to the dialog. */
+  id: string
+  url: string
+  /** Enabled header pairs; blank keys are ignored by the main process. */
+  headers: HttpKeyValue[]
+  verifyTls: boolean
 }
 
 export interface ElectronApi {
@@ -499,9 +519,10 @@ export interface ElectronApi {
   savePostmanCollection(collection: PostmanCollection): Promise<PostmanCollection>
   deletePostmanCollection(id: string): Promise<void>
   /**
-   * Open Postman collection JSON and/or `.http` / `.rest` files and persist the
-   * imported collection(s). `.http` files are parsed (including `@variables`)
-   * into a single collection each.
+   * Open Postman collection JSON, OpenAPI/Swagger (JSON or YAML) and/or `.http`
+   * / `.rest` files and persist the imported collection(s). OpenAPI documents
+   * are converted into requests; `.http` files are parsed (including
+   * `@variables`) into a single collection each.
    */
   importPostmanCollections(): Promise<PostmanCollection[]>
   /** Save one collection as a Postman Collection v2.1 JSON file. */
@@ -525,6 +546,20 @@ export interface ElectronApi {
   ): Promise<string | null>
   /** Save a generated code snippet to a file chosen by the user. */
   savePostmanCode(defaultName: string, content: string): Promise<string | null>
+  /** Open a WebSocket connection; resolves once the socket is open. */
+  connectWebSocket(input: WebSocketConnectInput): Promise<void>
+  /** Send a text message on an open WebSocket connection. */
+  sendWebSocket(id: string, data: string): Promise<void>
+  /** Close a WebSocket connection (no-op when it is already closed). */
+  closeWebSocket(id: string): Promise<void>
+  /**
+   * Subscribe to streaming events for one WebSocket connection. Returns an
+   * unsubscribe function so the caller can detach on unmount.
+   */
+  onWebSocketEvent(
+    id: string,
+    handler: (event: WebSocketEvent) => void,
+  ): () => void
 }
 
 declare global {

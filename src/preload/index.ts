@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC, type ElectronApi, type KafkaSearchProgressEvent } from '../shared/ipc'
+import { IPC, type ElectronApi, type KafkaSearchProgressEvent, type WebSocketEvent } from '../shared/ipc'
 
 /**
  * The only bridge between the renderer and the main process.
@@ -191,6 +191,18 @@ const api: ElectronApi = {
     ipcRenderer.invoke(IPC.PostmanResponseBodySave, defaultName, content, binary),
   savePostmanCode: (defaultName, content) =>
     ipcRenderer.invoke(IPC.PostmanCodeSave, defaultName, content),
+  connectWebSocket: (input) =>
+    ipcRenderer.invoke(IPC.WebSocketConnect, input),
+  sendWebSocket: (id, data) =>
+    ipcRenderer.invoke(IPC.WebSocketSend, id, data),
+  closeWebSocket: (id) => ipcRenderer.invoke(IPC.WebSocketClose, id),
+  onWebSocketEvent: (id, handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: WebSocketEvent) => {
+      if (payload.id === id) handler(payload)
+    }
+    ipcRenderer.on(IPC.WebSocketEvent, listener)
+    return () => ipcRenderer.removeListener(IPC.WebSocketEvent, listener)
+  },
 }
 
 contextBridge.exposeInMainWorld('api', api)

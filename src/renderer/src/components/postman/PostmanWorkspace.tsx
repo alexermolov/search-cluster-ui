@@ -41,6 +41,7 @@ import type { ScriptTestResult } from "./requestScripts";
 import { ResponsePanel } from "./ResponsePanel";
 import { PostmanHeader } from "./PostmanHeader";
 import { PostmanSidebar } from "./PostmanSidebar";
+import { WebSocketDialog } from "./WebSocketDialog";
 import {
   WorkspaceDialogs,
   type ContainerEditorState,
@@ -101,6 +102,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const [sending, setSending] = useState(false);
   const [curlOpen, setCurlOpen] = useState(false);
   const [curlFormat, setCurlFormat] = useState<CurlFormat>("windows");
+  const [wsOpen, setWsOpen] = useState(false);
   const [variablesOpen, setVariablesOpen] = useState(false);
   const [environmentsOpen, setEnvironmentsOpen] = useState(false);
   const [cookiesOpen, setCookiesOpen] = useState(false);
@@ -949,6 +951,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const dialogOpenRef = useRef(false);
   dialogOpenRef.current =
     curlOpen ||
+    wsOpen ||
     variablesOpen ||
     environmentsOpen ||
     cookiesOpen ||
@@ -1065,6 +1068,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
               saveActiveEnvironmentId(id);
             }}
             onOpenCurl={() => setCurlOpen(true)}
+            onOpenWebSocket={() => setWsOpen(true)}
             onRenameSelected={promptRenameSelected}
             onCurlFormatChange={setCurlFormat}
             onCopyCurl={(format) => void copyCurl(format)}
@@ -1212,6 +1216,8 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         confirm={confirm}
         onConfirmCancel={() => setConfirm(null)}
       />
+
+      <WebSocketDialog open={wsOpen} onClose={() => setWsOpen(false)} />
     </>
   );
 }

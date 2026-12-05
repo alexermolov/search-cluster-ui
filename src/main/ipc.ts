@@ -19,6 +19,7 @@ import {
   type SettingsUpdateInput,
   type SnapshotCreateInput,
   type SnapshotRestoreInput,
+  type WebSocketConnectInput,
 } from '../shared/ipc'
 import type {
   ConnectionConfig,
@@ -64,6 +65,9 @@ import {
   type PostmanCollection,
 } from '../shared/postman'
 import { parseHttpFile } from '../shared/httpFile'
+import { load as loadYaml } from 'js-yaml'
+import { isOpenApiDocument, parseOpenApiDocument } from '../shared/openapi'
+import { connectWebSocket, sendWebSocket, closeWebSocket } from './websocket'
 import {
   deleteRedisKey,
   dropRedisClient,
@@ -80,6 +84,41 @@ import {
 
 /** Hard cap on exported documents; exceeding it triggers a visible warning. */
 const EXPORT_LIMIT = 100_000
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * Read a `.json`/`.yaml`/`.yml` file into the list of documents it contains.
+ * JSON is tried first and YAML is only used as a fallback, so a plain JSON file
+ * is never mis-parsed. A file may hold a single document, a bare array of
+ * documents, or a `{ collections: [...] }` wrapper.
+ */
+function parseImportedDocuments(text: string, filePath: string): unknown[] {
+  let raw: unknown
+  if (/\.ya?ml$/i.test(filePath)) {
+    raw = loadYaml(text)
+  } else {
+    try {
+      raw = JSON.parse(text)
+    } catch (jsonError) {
+      try {
+        raw = loadYaml(text)
+      } catch {
+        throw jsonError
+      }
+    }
+  }
+  if (Array.isArray(raw)) return raw
+  if (
+    isPlainObject(raw) &&
+    Array.isArray((raw as { collections?: unknown[] }).collections)
+  ) {
+    return (raw as { collections: unknown[] }).collections
+  }
+  return [raw]
+}
 
 /**
  * Only the fields that actually affect the built client. Ignoring name and
@@ -740,11 +779,15 @@ export function registerIpcHandlers(
   )
   ipcMain.handle(IPC.PostmanCollectionsImport, async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog({
-      title: 'Import Collections or .http Files',
+      title: 'Import Collections, OpenAPI or .http Files',
       properties: ['openFile', 'multiSelections'],
       filters: [
-        { name: 'Collections and HTTP Files', extensions: ['json', 'http', 'rest'] },
+        {
+          name: 'Collections, OpenAPI and HTTP Files',
+          extensions: ['json', 'yaml', 'yml', 'http', 'rest'],
+        },
         { name: 'Postman Collection', extensions: ['json'] },
+        { name: 'OpenAPI / Swagger', extensions: ['json', 'yaml', 'yml'] },
         { name: 'HTTP File', extensions: ['http', 'rest'] },
         { name: 'All Files', extensions: ['*'] },
       ],
@@ -765,20 +808,13 @@ export function registerIpcHandlers(
         continue
       }
 
-      const raw = JSON.parse(text) as unknown
-      let entries: unknown[]
-      if (Array.isArray(raw)) {
-        entries = raw
-      } else if (
-        raw !== null &&
-        typeof raw === 'object' &&
-        Array.isArray((raw as { collections?: unknown[] }).collections)
-      ) {
-        entries = (raw as { collections: unknown[] }).collections
-      } else {
-        entries = [raw]
+      for (const entry of parseImportedDocuments(text, filePath)) {
+        if (isOpenApiDocument(entry)) {
+          parsed.push(parseOpenApiDocument(entry))
+        } else if (isPlainObject(entry)) {
+          parsed.push(parsePostmanCollection(entry))
+        }
       }
-      for (const entry of entries) parsed.push(parsePostmanCollection(entry))
     }
 
     return parsed.map((collection) =>
@@ -866,6 +902,20 @@ export function registerIpcHandlers(
       return filePath
     },
   )
+
+  // Streaming lifecycle of each live socket is forwarded to the window that
+  // opened it, tagged with the caller's connection id so dialogs can filter.
+  ipcMain.handle(
+    IPC.WebSocketConnect,
+    (event, input: WebSocketConnectInput) =>
+      connectWebSocket(input, (payload) =>
+        event.sender.send(IPC.WebSocketEvent, payload),
+      ),
+  )
+  ipcMain.handle(IPC.WebSocketSend, (_e, id: string, data: string) =>
+    sendWebSocket(id, data),
+  )
+  ipcMain.handle(IPC.WebSocketClose, (_e, id: string) => closeWebSocket(id))
 
   return { kafkaCache }
 }
