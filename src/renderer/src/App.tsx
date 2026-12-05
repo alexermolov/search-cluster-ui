@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { CommandPalette } from "./components/CommandPalette";
 import { ConnectionForm } from "./components/ConnectionForm";
-import { KafkaWorkspace } from "./components/KafkaWorkspace";
+import { KafkaWorkspace } from "./components/kafka/KafkaWorkspace";
 import { PostmanWorkspace } from "./components/postman/PostmanWorkspace";
-import { RedisWorkspace } from "./components/RedisWorkspace";
+import { RedisWorkspace } from "./components/redis/RedisWorkspace";
 import { Sidebar } from "./components/Sidebar";
 import { ToastContainer } from "./components/ToastContainer";
 import { ToolsDialog } from "./components/ToolsDialog";
-import { Workspace } from "./components/Workspace";
+import { Workspace } from "./components/elasticsearch/Workspace";
 import { useApp } from "./store";
 
 export function App() {
