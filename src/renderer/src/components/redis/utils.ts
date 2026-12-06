@@ -43,6 +43,26 @@ export function formatUptime(seconds: number | null): string {
   return `${mins}m`;
 }
 
+export interface TtlBreakdown {
+  days: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+}
+
+/** Split a millisecond duration into whole day/hour/minute/second parts. */
+export function breakdownTtl(ttlMs: number): TtlBreakdown {
+  const totalSeconds = Math.floor(Math.max(0, ttlMs) / 1000);
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const totalHours = Math.floor(totalMinutes / 60);
+  return {
+    days: Math.floor(totalHours / 24),
+    hours: totalHours % 24,
+    minutes: totalMinutes % 60,
+    seconds: totalSeconds % 60,
+  };
+}
+
 export function formatTtl(ttlMs: number): string {
   if (ttlMs === -1) return "Persistent";
   if (ttlMs === -2) return "Expired";
@@ -58,16 +78,12 @@ export function formatTtlHuman(ttlMs: number): string {
   if (ttlMs === -2) return "Key has expired";
   if (ttlMs < 1000) return `${ttlMs} ms`;
 
-  const seconds = Math.floor(ttlMs / 1000);
-  const minutes = Math.floor(seconds / 60);
-  const hours = Math.floor(minutes / 60);
-  const days = Math.floor(hours / 24);
-
+  const { days, hours, minutes, seconds } = breakdownTtl(ttlMs);
   const parts: string[] = [];
   if (days > 0) parts.push(`${days} day${days === 1 ? "" : "s"}`);
-  if (hours % 24 > 0) parts.push(`${hours % 24} hour${hours % 24 === 1 ? "" : "s"}`);
-  if (minutes % 60 > 0) parts.push(`${minutes % 60} minute${minutes % 60 === 1 ? "" : "s"}`);
-  if (seconds % 60 > 0) parts.push(`${seconds % 60} second${seconds % 60 === 1 ? "" : "s"}`);
+  if (hours > 0) parts.push(`${hours} hour${hours === 1 ? "" : "s"}`);
+  if (minutes > 0) parts.push(`${minutes} minute${minutes === 1 ? "" : "s"}`);
+  if (seconds > 0) parts.push(`${seconds} second${seconds === 1 ? "" : "s"}`);
 
   return parts.join(" ") || "0 seconds";
 }

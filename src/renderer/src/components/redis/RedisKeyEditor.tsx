@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { RedisKeySaveInput, RedisKeyType } from "../../../../shared/types";
 import { errorMessage } from "../../api";
 
@@ -76,6 +76,14 @@ export function RedisKeyEditor({ initial, onClose, onSave }: KeyEditorProps) {
   const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent): void {
+      if (event.key === "Escape") onClose();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
 
   async function submit(): Promise<void> {
     setSaving(true);

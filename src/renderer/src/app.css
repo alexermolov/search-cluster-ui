@@ -779,6 +779,50 @@ body {
     margin-left: auto;
 }
 
+.kafka-live-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 4px;
+    font-size: 12px;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+}
+
+.kafka-live-toggle.disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.kafka-live-toggle input[type="checkbox"] {
+    width: 14px;
+    height: 14px;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+.kafka-live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: kafka-live-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes kafka-live-pulse {
+    0%,
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+    50% {
+        opacity: 0.35;
+        transform: scale(0.7);
+    }
+}
+
 .kafka-search-input {
     flex: 1;
     min-width: 180px;

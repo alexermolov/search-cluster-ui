@@ -23,8 +23,8 @@ export interface RedisKeysPanelProps {
   onCreateKey: () => void;
   onEditKey: (detail: RedisKeyDetail) => void;
   onDeleteKey: (key: string) => void;
-  onOpenTtl: (detail: RedisKeyDetail) => void;
-  onOpenRename: (detail: RedisKeyDetail) => void;
+  onOpenTtl: () => void;
+  onOpenRename: () => void;
 }
 
 export function RedisKeysPanel({
@@ -141,10 +141,10 @@ export function RedisKeysPanel({
                       Edit
                     </button>
                   )}
-                <button className="btn" onClick={() => onOpenTtl(selectedKey)}>
+                <button className="btn" onClick={onOpenTtl}>
                   Set TTL
                 </button>
-                <button className="btn" onClick={() => onOpenRename(selectedKey)}>
+                <button className="btn" onClick={onOpenRename}>
                   Rename
                 </button>
                 <button

@@ -175,9 +175,15 @@ export function RedisKeyTree({
   );
 
   useEffect(() => {
-    if (!containerRef.current) return;
-    onScroll(containerRef.current.scrollTop, containerRef.current.clientHeight);
-  }, [nodes.length, onScroll]);
+    const el = containerRef.current;
+    if (!el) return;
+    const report = () => onScroll(el.scrollTop, el.clientHeight);
+    report();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(report);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [onScroll]);
 
   return (
     <div
@@ -195,7 +201,7 @@ export function RedisKeyTree({
             const nodeIndex = firstVisible + index;
             return (
               <div
-                key={node.key}
+                key={node.children ? `dir:${node.key}` : `leaf:${node.key}`}
                 className={`redis-tree-row${selectedKey === node.fullKey && !node.children ? " active" : ""}`}
                 style={{
                   position: "absolute",

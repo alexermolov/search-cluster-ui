@@ -16,6 +16,7 @@ import { readLastActiveId, writeLastActiveId } from "../../lastActiveId";
 import { shareConnection, decodeFromBase64 } from "../../share";
 import { ImportDialog } from "../ImportDialog";
 import { ToolsDialog } from "../ToolsDialog";
+import { ConfirmDialog } from "../ConfirmDialog";
 import { REDIS_COMMANDS } from "./constants";
 import { connectionAddress, mergeKeyPages } from "./utils";
 import type { RedisTab } from "./types";
@@ -63,6 +64,12 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
   const [loadingCluster, setLoadingCluster] = useState(false);
   const [ttlDialogOpen, setTtlDialogOpen] = useState(false);
   const [renameDialogOpen, setRenameDialogOpen] = useState(false);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => void;
+  } | null>(null);
   const theme = useApp((s) => s.theme);
   const toggleTheme = useApp((s) => s.toggleTheme);
   const keyRequest = useRef(0);
@@ -73,12 +80,15 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
   const active =
     connections.find((connection) => connection.id === activeId) ?? null;
   const commandPrefix = command.match(/^\s*(\S+)$/)?.[1] ?? null;
-  const commandSuggestions =
-    commandPrefix && !commandSuggestionsDismissed
-      ? REDIS_COMMANDS.filter(([name]) =>
-          name.startsWith(commandPrefix.toUpperCase()),
-        ).slice(0, 8)
-      : [];
+  const commandSuggestions = useMemo(
+    () =>
+      commandPrefix && !commandSuggestionsDismissed
+        ? REDIS_COMMANDS.filter(([name]) =>
+            name.startsWith(commandPrefix.toUpperCase()),
+          ).slice(0, 8)
+        : [],
+    [commandPrefix, commandSuggestionsDismissed],
+  );
 
   useEffect(() => {
     if (tab !== "keys") return;
@@ -134,10 +144,9 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
           count: 200,
         });
         if (request !== keyRequest.current) return;
-        setKeys((previous) => {
-          if (!append) return result.keys;
-          return mergeKeyPages(previous, result.keys);
-        });
+        setKeys((previous) =>
+          mergeKeyPages(append ? previous : [], result.keys),
+        );
         setCursor(result.cursor);
       } catch (reason) {
         if (request === keyRequest.current) setError(errorMessage(reason));
@@ -269,11 +278,21 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
     await activate(saved.id, saved);
   }
 
-  async function removeConnection(
+  function removeConnection(connection: StoredRedisConnection): void {
+    setConfirmState({
+      title: "Delete connection",
+      message: `Delete Redis connection "${connection.name}"?`,
+      confirmLabel: "Delete",
+      onConfirm: () => {
+        setConfirmState(null);
+        void performRemoveConnection(connection);
+      },
+    });
+  }
+
+  async function performRemoveConnection(
     connection: StoredRedisConnection,
   ): Promise<void> {
-    if (!window.confirm(`Delete Redis connection "${connection.name}"?`))
-      return;
     try {
       await api.deleteRedisConnection(connection.id);
       const next = await api.listRedisConnections();
@@ -337,8 +356,21 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
     await selectKey(input.key);
   }
 
-  async function deleteKey(key: string): Promise<void> {
-    if (!active || !window.confirm(`Delete Redis key "${key}"?`)) return;
+  function deleteKey(key: string): void {
+    if (!active) return;
+    setConfirmState({
+      title: "Delete key",
+      message: `Delete Redis key "${key}"?`,
+      confirmLabel: "Delete",
+      onConfirm: () => {
+        setConfirmState(null);
+        void performDeleteKey(key);
+      },
+    });
+  }
+
+  async function performDeleteKey(key: string): Promise<void> {
+    if (!active) return;
     try {
       await api.deleteRedisKey(active.id, key);
       setSelectedKey(null);
@@ -350,27 +382,19 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
 
   async function handleSetTtl(ttlMs: number): Promise<void> {
     if (!active || !selectedKey) return;
-    try {
-      await api.setRedisKeyTtl(active.id, selectedKey.key, ttlMs);
-      setTtlDialogOpen(false);
-      await selectKey(selectedKey.key);
-      addToast("TTL updated", "success");
-    } catch (reason) {
-      setError(errorMessage(reason));
-    }
+    await api.setRedisKeyTtl(active.id, selectedKey.key, ttlMs);
+    setTtlDialogOpen(false);
+    await selectKey(selectedKey.key);
+    addToast("TTL updated", "success");
   }
 
   async function handleRename(newKey: string): Promise<void> {
     if (!active || !selectedKey || !newKey.trim()) return;
-    try {
-      await api.renameRedisKey(active.id, selectedKey.key, newKey.trim());
-      setRenameDialogOpen(false);
-      setSelectedKey(null);
-      await reloadKeys(active.id);
-      addToast("Key renamed", "success");
-    } catch (reason) {
-      setError(errorMessage(reason));
-    }
+    await api.renameRedisKey(active.id, selectedKey.key, newKey.trim());
+    setRenameDialogOpen(false);
+    setSelectedKey(null);
+    await reloadKeys(active.id);
+    addToast("Key renamed", "success");
   }
 
   async function executeCommand(): Promise<void> {
@@ -414,6 +438,20 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
     if (!active || tab !== "keys") return undefined;
     return () => void reloadKeys(active.id, true);
   }, [active, tab, reloadKeys]);
+
+  const handleToggleFolder = useCallback((fullKey: string) => {
+    setExpandedFolders((prev) => {
+      const next = new Set(prev);
+      if (next.has(fullKey)) next.delete(fullKey);
+      else next.add(fullKey);
+      return next;
+    });
+  }, []);
+
+  const handleTreeScroll = useCallback((top: number, height: number) => {
+    setKeyTreeTop(top);
+    setKeyTreeHeight(height);
+  }, []);
 
   const paletteCommands = useRedisPaletteCommands({
     connections,
@@ -659,20 +697,10 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
                 onSearch={() => void reloadKeys(active.id, false, keyPattern)}
                 cursor={cursor}
                 expandedFolders={expandedFolders}
-                onToggleFolder={(fullKey) => {
-                  setExpandedFolders((prev) => {
-                    const next = new Set(prev);
-                    if (next.has(fullKey)) next.delete(fullKey);
-                    else next.add(fullKey);
-                    return next;
-                  });
-                }}
+                onToggleFolder={handleToggleFolder}
                 treeTop={keyTreeTop}
                 treeHeight={keyTreeHeight}
-                onTreeScroll={(top, height) => {
-                  setKeyTreeTop(top);
-                  setKeyTreeHeight(height);
-                }}
+                onTreeScroll={handleTreeScroll}
                 onSelectKey={(key) => void selectKey(key)}
                 onLoadMore={() => void reloadKeys(active.id, true)}
                 onCreateKey={openCreateKey}
@@ -761,6 +789,16 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
       />
+      {confirmState && (
+        <ConfirmDialog
+          title={confirmState.title}
+          message={confirmState.message}
+          confirmLabel={confirmState.confirmLabel}
+          danger
+          onConfirm={confirmState.onConfirm}
+          onCancel={() => setConfirmState(null)}
+        />
+      )}
       <ToolsDialog open={toolsOpen} onClose={() => setToolsOpen(false)} />
     </div>
   );

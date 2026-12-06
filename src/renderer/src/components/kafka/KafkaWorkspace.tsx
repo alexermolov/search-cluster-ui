@@ -53,6 +53,10 @@ import {
 } from "./KafkaMessageAccordion";
 import { KafkaTopicDetailDialog } from "./KafkaTopicDetailDialog";
 
+const LIVE_TAIL_INTERVAL_MS = 3000;
+const LIVE_TAIL_LIMIT = 100;
+const LIVE_TAIL_MAX_MESSAGES = 1000;
+
 export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   const [connections, setConnections] = useState<StoredKafkaConnection[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -157,6 +161,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   );
   const [offsetPartition, setOffsetPartition] = useState(0);
   const [messageOffset, setMessageOffset] = useState("0");
+  const [liveTail, setLiveTail] = useState(false);
   const [loadingTopics, setLoadingTopics] = useState(false);
   const [loadingConsumers, setLoadingConsumers] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -191,6 +196,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   const topicRequest = useRef(0);
   const consumerRequest = useRef(0);
   const messageRequest = useRef(0);
+  const liveRequest = useRef(0);
   const searchRequest = useRef(0);
   const activeSearchId = useRef<string | null>(null);
   const activeMessageId = useRef<string | null>(null);
@@ -570,6 +576,71 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
     },
     [],
   );
+
+  // Continuously poll the tail of the selected topic while "Live tail" is on.
+  // Each tick fetches the newest messages and appends only ones we have not seen
+  // yet, so overlapping windows never produce duplicates.
+  useEffect(() => {
+    if (!liveTail || !selectedTopic || !activeId) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let inFlight: string | null = null;
+    const seen = new Set<string>();
+
+    const poll = async (): Promise<void> => {
+      const requestId = `kafka-live-${activeId}-${++liveRequest.current}`;
+      inFlight = requestId;
+      try {
+        const result = await api.fetchKafkaMessages(
+          activeId,
+          { topic: selectedTopic, limit: LIVE_TAIL_LIMIT, mode: "end" },
+          requestId,
+        );
+        if (cancelled) return;
+        const fresh = result.messages.filter((message) => {
+          const key = `${message.topic}-${message.partition}-${message.offset}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        if (fresh.length > 0) {
+          setMessages((current) =>
+            [...fresh, ...current].slice(0, LIVE_TAIL_MAX_MESSAGES),
+          );
+        }
+        setTotalMessages(result.total);
+      } catch (reason) {
+        if (cancelled) return;
+        if (errorMessage(reason) !== "Request cancelled") {
+          setError(errorMessage(reason));
+        }
+      } finally {
+        if (inFlight === requestId) inFlight = null;
+      }
+    };
+
+    const tick = async (): Promise<void> => {
+      if (cancelled) return;
+      await poll();
+      if (cancelled) return;
+      timer = setTimeout(() => void tick(), LIVE_TAIL_INTERVAL_MS);
+    };
+
+    cancelSearch();
+    cancelMessages();
+    setMessages([]);
+    setTotalMessages(0);
+    setSearchResults(null);
+    setSearchScanned(0);
+    setError(null);
+    void tick();
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      if (inFlight) api.cancelRequest(inFlight);
+    };
+  }, [liveTail, selectedTopic, activeId, cancelSearch, cancelMessages]);
 
   async function createTopic(input: KafkaTopicCreateInput): Promise<boolean> {
     if (!active) return false;
@@ -1340,6 +1411,23 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
                       >
                         {loadingMessages ? "Loading…" : "Load"}
                       </button>
+                      <label
+                        className={`kafka-live-toggle${!selectedTopic ? " disabled" : ""}`}
+                        title="Continuously poll new messages from the tail of this topic"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={liveTail}
+                          disabled={!selectedTopic}
+                          onChange={(event) =>
+                            setLiveTail(event.target.checked)
+                          }
+                        />
+                        {liveTail && selectedTopic ? (
+                          <span className="kafka-live-dot" aria-hidden="true" />
+                        ) : null}
+                        Live tail
+                      </label>
                     </div>
                   </div>
                   <div className="kafka-tool-group">
@@ -1568,11 +1656,13 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
                 <div className="kafka-section-heading">
                   <h2>{selectedTopic || "Select a topic"}</h2>
                   <span className="muted">
-                    {loadingMessages
-                      ? "Loading messages…"
-                      : searchResults === null
-                        ? `${visibleMessages.length} shown · ${totalMessages.toLocaleString()} available`
-                        : `${visibleMessages.length} search results`}
+                    {liveTail && selectedTopic
+                      ? "Live · "
+                      : loadingMessages
+                        ? "Loading messages…"
+                        : searchResults === null
+                          ? `${visibleMessages.length} shown · ${totalMessages.toLocaleString()} available`
+                          : `${visibleMessages.length} search results`}
                   </span>
                 </div>
                 {searchResults !== null && (

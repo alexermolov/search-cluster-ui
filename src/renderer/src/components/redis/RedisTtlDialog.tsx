@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { errorMessage } from "../../api";
+import { breakdownTtl } from "./utils";
 
 type TtlMode = "persistent" | "human" | "ms";
 
@@ -25,13 +27,7 @@ function deriveState(ms: number): TtlBreakdown {
   if (ms === -1) {
     return { mode: "persistent", days: 0, hours: 0, minutes: 0, seconds: 0, msInput: "0" };
   }
-  const totalSeconds = Math.floor(ms / 1000);
-  const seconds = totalSeconds % 60;
-  const totalMinutes = Math.floor(totalSeconds / 60);
-  const minutes = totalMinutes % 60;
-  const totalHours = Math.floor(totalMinutes / 60);
-  const hours = totalHours % 24;
-  const days = Math.floor(totalHours / 24);
+  const { days, hours, minutes, seconds } = breakdownTtl(ms);
   return { mode: "human", days, hours, minutes, seconds, msInput: String(ms) };
 }
 
@@ -53,7 +49,16 @@ export function RedisTtlDialog({
   const [minutes, setMinutes] = useState(initial.minutes);
   const [seconds, setSeconds] = useState(initial.seconds);
   const [msInput, setMsInput] = useState(initial.msInput);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent): void {
+      if (event.key === "Escape") onClose();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
 
   function applyPreset(ms: number): void {
     const next = deriveState(ms);
@@ -65,7 +70,7 @@ export function RedisTtlDialog({
     setMsInput(next.msInput);
   }
 
-  function handleSave(): void {
+  async function handleSave(): Promise<void> {
     let ttlMs = -1;
     if (mode === "ms") {
       const n = Number(msInput);
@@ -77,109 +82,131 @@ export function RedisTtlDialog({
     } else if (mode === "human") {
       ttlMs =
         ((days * 24 + hours) * 60 + minutes) * 60 * 1000 + seconds * 1000;
-      if (ttlMs < 0) ttlMs = 0;
     }
-    void onSave(ttlMs);
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave(ttlMs);
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <h3>Set TTL</h3>
-          <button className="icon-btn" onClick={onClose}>✕</button>
+    <div
+      className="modal-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="modal">
+        <h2>Set TTL</h2>
+        <label className="field">
+          <span>Mode</span>
+          <select
+            className="input"
+            value={mode}
+            onChange={(event) => setMode(event.target.value as TtlMode)}
+          >
+            <option value="persistent">Persistent (no expiry)</option>
+            <option value="human">Human (DD:HH:MM:SS)</option>
+            <option value="ms">Milliseconds</option>
+          </select>
+        </label>
+        <div className="ttl-presets">
+          {TTL_PRESETS.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              className="btn ttl-preset-btn"
+              onClick={() => applyPreset(preset.ms)}
+            >
+              {preset.label}
+            </button>
+          ))}
         </div>
-        <div className="modal-body">
-          <div className="field-row">
+        {mode === "human" && (
+          <div className="ttl-human-grid">
             <label className="field">
-              <span>Mode</span>
-              <select
-                className="input"
-                value={mode}
-                onChange={(e) => setMode(e.target.value as TtlMode)}
-              >
-                <option value="persistent">Persistent (no expiry)</option>
-                <option value="human">Human (DD:HH:MM:SS)</option>
-                <option value="ms">Milliseconds</option>
-              </select>
-            </label>
-          </div>
-          <div className="ttl-presets">
-            {TTL_PRESETS.map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                className="btn ttl-preset-btn"
-                onClick={() => applyPreset(preset.ms)}
-              >
-                {preset.label}
-              </button>
-            ))}
-          </div>
-          {mode === "human" && (
-            <div className="ttl-human-grid">
-              <label className="field">
-                <span>Days</span>
-                <input
-                  className="input mono"
-                  type="number"
-                  min={0}
-                  value={days}
-                  onChange={(e) => setDays(Math.max(0, Number(e.target.value) || 0))}
-                />
-              </label>
-              <label className="field">
-                <span>Hours</span>
-                <input
-                  className="input mono"
-                  type="number"
-                  min={0}
-                  max={23}
-                  value={hours}
-                  onChange={(e) => setHours(Math.max(0, Math.min(23, Number(e.target.value) || 0)))}
-                />
-              </label>
-              <label className="field">
-                <span>Minutes</span>
-                <input
-                  className="input mono"
-                  type="number"
-                  min={0}
-                  max={59}
-                  value={minutes}
-                  onChange={(e) => setMinutes(Math.max(0, Math.min(59, Number(e.target.value) || 0)))}
-                />
-              </label>
-              <label className="field">
-                <span>Seconds</span>
-                <input
-                  className="input mono"
-                  type="number"
-                  min={0}
-                  max={59}
-                  value={seconds}
-                  onChange={(e) => setSeconds(Math.max(0, Math.min(59, Number(e.target.value) || 0)))}
-                />
-              </label>
-            </div>
-          )}
-          {mode === "ms" && (
-            <label className="field">
-              <span>TTL (ms)</span>
+              <span>Days</span>
               <input
                 className="input mono"
                 type="number"
                 min={0}
-                value={msInput}
-                onChange={(e) => setMsInput(e.target.value)}
+                value={days}
+                onChange={(event) =>
+                  setDays(Math.max(0, Number(event.target.value) || 0))
+                }
               />
             </label>
-          )}
-          {error && <div className="banner banner-error">{error}</div>}
-        </div>
+            <label className="field">
+              <span>Hours</span>
+              <input
+                className="input mono"
+                type="number"
+                min={0}
+                max={23}
+                value={hours}
+                onChange={(event) =>
+                  setHours(Math.max(0, Math.min(23, Number(event.target.value) || 0)))
+                }
+              />
+            </label>
+            <label className="field">
+              <span>Minutes</span>
+              <input
+                className="input mono"
+                type="number"
+                min={0}
+                max={59}
+                value={minutes}
+                onChange={(event) =>
+                  setMinutes(Math.max(0, Math.min(59, Number(event.target.value) || 0)))
+                }
+              />
+            </label>
+            <label className="field">
+              <span>Seconds</span>
+              <input
+                className="input mono"
+                type="number"
+                min={0}
+                max={59}
+                value={seconds}
+                onChange={(event) =>
+                  setSeconds(Math.max(0, Math.min(59, Number(event.target.value) || 0)))
+                }
+              />
+            </label>
+          </div>
+        )}
+        {mode === "ms" && (
+          <label className="field">
+            <span>TTL (ms)</span>
+            <input
+              className="input mono"
+              type="number"
+              min={0}
+              value={msInput}
+              onChange={(event) => setMsInput(event.target.value)}
+            />
+          </label>
+        )}
+        {error && <div className="banner banner-error">{error}</div>}
         <div className="modal-footer">
-          <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" onClick={handleSave}>Save</button>
+          <span className="spacer" />
+          <button className="btn" onClick={onClose} disabled={saving}>
+            Cancel
+          </button>
+          <button
+            className="btn btn-primary"
+            onClick={() => void handleSave()}
+            disabled={saving}
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>
         </div>
       </div>
     </div>

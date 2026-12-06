@@ -63,6 +63,10 @@ const KAFKA_FETCH_MAX_WAIT_MS = 100
 const KAFKA_SEARCH_PROGRESS_INTERVAL_MS = 500
 const KAFKA_SEARCH_IDLE_TIMEOUT_MS = 30_000
 const KAFKA_SEARCH_BATCH_YIELD_SIZE = 1_000
+// Read-only fetches use a per-request consumer group so two concurrent reads
+// never rebalance against each other. The group is deleted after use and hidden
+// from the consumer-group listing; the prefix identifies these internal groups.
+const KAFKA_INTERNAL_GROUP_PREFIX = 'search-cluster-ui-'
 
 function hashString(input: string): string {
   return createHash('sha256').update(input).digest('hex').slice(0, 8)
@@ -129,6 +133,7 @@ class CachedClient {
   kafka: Kafka
   adminInstance: Admin | null = null
   producerInstance: Producer | null = null
+  private adminConnecting: Promise<Admin> | null = null
   private producerConnecting: Promise<Producer> | null = null
 
   constructor(kafka: Kafka) {
@@ -136,17 +141,28 @@ class CachedClient {
   }
 
   async admin() {
-    if (!this.adminInstance) {
-      this.adminInstance = this.kafka.admin()
-      await this.adminInstance.connect()
+    if (this.adminInstance) return this.adminInstance
+    // Share a single in-flight connect so concurrent callers never receive an
+    // admin that has not finished connecting (kafkajs admin methods throw
+    // "The admin is not connected" until connect() resolves).
+    if (!this.adminConnecting) {
+      this.adminConnecting = (async () => {
+        const admin = this.kafka.admin()
+        await admin.connect()
+        return admin
+      })()
     }
-    return this.adminInstance
+    try {
+      const admin = await this.adminConnecting
+      this.adminInstance = admin
+      return admin
+    } finally {
+      this.adminConnecting = null
+    }
   }
 
   async producer() {
-    if (this.producerInstance) {
-      return this.producerInstance
-    }
+    if (this.producerInstance) return this.producerInstance
     if (!this.producerConnecting) {
       this.producerConnecting = (async () => {
         const producer = this.kafka.producer()
@@ -154,10 +170,15 @@ class CachedClient {
         return producer
       })()
     }
-    const producer = await this.producerConnecting
-    this.producerInstance = producer
-    this.producerConnecting = null
-    return producer
+    try {
+      const producer = await this.producerConnecting
+      this.producerInstance = producer
+      return producer
+    } finally {
+      // Clear the connect promise so a failed connect can be retried instead of
+      // being cached as a permanently rejected promise.
+      this.producerConnecting = null
+    }
   }
 
   async send(record: { topic: string; messages: { key?: string; value: string | Buffer; headers?: Record<string, string> }[] }): Promise<void> {
@@ -181,13 +202,15 @@ class CachedClient {
   }
 
   async disconnect() {
-    if (this.adminInstance) {
+    if (this.adminInstance || this.adminConnecting) {
       try {
-        await this.adminInstance.disconnect()
+        const admin = this.adminInstance ?? (await this.adminConnecting!.catch(() => null))
+        if (admin) await admin.disconnect()
       } catch {
         /* ignore */
       }
       this.adminInstance = null
+      this.adminConnecting = null
     }
     if (this.producerInstance || this.producerConnecting) {
       try {
@@ -389,7 +412,9 @@ export async function fetchKafkaConsumerGroups(
   try {
     await admin.connect()
     const groupsResponse = await admin.listGroups()
-  const groupIds = groupsResponse.groups.map((g) => g.groupId)
+  const groupIds = groupsResponse.groups
+    .map((g) => g.groupId)
+    .filter((groupId) => !groupId.startsWith(KAFKA_INTERNAL_GROUP_PREFIX))
   if (groupIds.length === 0) return []
 
   const { groups: descriptions } = await admin.describeGroups(groupIds)
@@ -851,7 +876,7 @@ export async function fetchKafkaMessages(
   const client = cache.get(config)
   const admin = await client.admin()
   const connectionId = ('id' in config && config.id) ? config.id : 'draft'
-  const groupId = `search-cluster-ui-${connectionId.slice(0, 8)}-${hashString(topic)}-${randomUUID()}`
+  const groupId = `${KAFKA_INTERNAL_GROUP_PREFIX}${connectionId.slice(0, 8)}-${hashString(topic)}-${randomUUID()}`
   let consumer: Consumer | undefined
 
   try {
@@ -1065,6 +1090,10 @@ export async function fetchKafkaMessages(
       if (consumer) {
         await consumer.stop().catch(() => undefined)
         await consumer.disconnect().catch(() => undefined)
+        // The consumer registered this group on the broker. It never commits
+        // offsets, so delete it now rather than leaving an extra empty group
+        // on the cluster after every read.
+        await admin.deleteGroups([groupId]).catch(() => undefined)
       }
     } catch {
       /* ignore */
@@ -1100,7 +1129,7 @@ export async function searchKafkaMessages(
     const client = cache.get(config)
     const admin = await client.admin()
     const connectionId = ('id' in config && config.id) ? config.id : 'draft'
-    const groupId = `search-cluster-ui-${connectionId.slice(0, 8)}-${hashString(normalizedTopic)}-${randomUUID()}`
+    const groupId = `${KAFKA_INTERNAL_GROUP_PREFIX}${connectionId.slice(0, 8)}-${hashString(normalizedTopic)}-${randomUUID()}`
     let consumer: Consumer | undefined
 
     try {
@@ -1281,6 +1310,9 @@ export async function searchKafkaMessages(
       if (consumer) {
         await consumer.stop().catch(() => undefined)
         await consumer.disconnect().catch(() => undefined)
+        // Remove the per-request group so searches do not accumulate empty
+        // consumer groups on the cluster.
+        await admin.deleteGroups([groupId]).catch(() => undefined)
       }
     }
   }
