@@ -6,9 +6,6 @@ import type {
   StoredKafkaConnection,
   KafkaPartitionInfo,
   KafkaConsumerGroupInfo,
-  ThriftProfile,
-  AvroProfile,
-  ProtobufProfile,
 } from "../../../../shared/types";
 import type {
   KafkaBatchProduceInput,
@@ -46,12 +43,10 @@ import {
   type KafkaProduceDraft,
   EMPTY_KAFKA_PRODUCE_DRAFT,
 } from "./KafkaProduceDialog";
-import {
-  KafkaMessageAccordion,
-  type DecodeConfig,
-  type DecodeFormat,
-} from "./KafkaMessageAccordion";
+import { KafkaMessageAccordion, type DecodeFormat } from "./KafkaMessageAccordion";
 import { KafkaTopicDetailDialog } from "./KafkaTopicDetailDialog";
+import { KafkaConsumerDetails } from "./KafkaConsumerDetails";
+import { useKafkaProfiles } from "./useKafkaProfiles";
 
 const LIVE_TAIL_INTERVAL_MS = 3000;
 const LIVE_TAIL_LIMIT = 100;
@@ -67,76 +62,30 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   const [selectedConsumerGroupId, setSelectedConsumerGroupId] = useState("");
   const [selectedTopic, setSelectedTopic] = useState("");
   const [messages, setMessages] = useState<KafkaMessage[]>([]);
-  const [profiles, setProfiles] = useState<ThriftProfile[]>(() => {
-    try {
-      const raw = localStorage.getItem("kafka-thrift-profiles");
-      return raw ? (JSON.parse(raw) as ThriftProfile[]) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [avroProfiles, setAvroProfiles] = useState<AvroProfile[]>(() => {
-    try {
-      const raw = localStorage.getItem("kafka-avro-profiles");
-      return raw ? (JSON.parse(raw) as AvroProfile[]) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [protobufProfiles, setProtobufProfiles] = useState<ProtobufProfile[]>(
-    () => {
-      try {
-        const raw = localStorage.getItem("kafka-protobuf-profiles");
-        return raw ? (JSON.parse(raw) as ProtobufProfile[]) : [];
-      } catch {
-        return [];
-      }
-    },
-  );
+  const {
+    profiles,
+    setProfiles,
+    avroProfiles,
+    setAvroProfiles,
+    protobufProfiles,
+    setProtobufProfiles,
+    selectedProfileId,
+    setSelectedProfileId,
+    selectedStructName,
+    setSelectedStructName,
+    decodeFormat,
+    setDecodeFormat,
+    selectedAvroProfileId,
+    setSelectedAvroProfileId,
+    selectedProtobufProfileId,
+    setSelectedProtobufProfileId,
+    profileStructs,
+    loadingProfileStructs,
+    decoder,
+  } = useKafkaProfiles();
   const [profilesOpen, setProfilesOpen] = useState(false);
   const [avroProfilesOpen, setAvroProfilesOpen] = useState(false);
   const [protobufProfilesOpen, setProtobufProfilesOpen] = useState(false);
-  const [selectedProfileId, setSelectedProfileId] = useState<string>(() => {
-    try {
-      return localStorage.getItem("kafka-thrift-selected-profile-id") || "";
-    } catch {
-      return "";
-    }
-  });
-  const [selectedStructName, setSelectedStructName] = useState<string>(() => {
-    try {
-      return localStorage.getItem("kafka-thrift-selected-struct") || "";
-    } catch {
-      return "";
-    }
-  });
-  const [decodeFormat, setDecodeFormat] = useState<DecodeFormat>(() => {
-    try {
-      const raw = localStorage.getItem("kafka-decode-format");
-      return raw === "avro" || raw === "protobuf" ? raw : "thrift";
-    } catch {
-      return "thrift";
-    }
-  });
-  const [selectedAvroProfileId, setSelectedAvroProfileId] = useState<string>(
-    () => {
-      try {
-        return localStorage.getItem("kafka-avro-selected-profile-id") || "";
-      } catch {
-        return "";
-      }
-    },
-  );
-  const [selectedProtobufProfileId, setSelectedProtobufProfileId] =
-    useState<string>(() => {
-      try {
-        return localStorage.getItem("kafka-protobuf-selected-profile-id") || "";
-      } catch {
-        return "";
-      }
-    });
-  const [profileStructs, setProfileStructs] = useState<string[]>([]);
-  const [loadingProfileStructs, setLoadingProfileStructs] = useState(false);
   const [totalMessages, setTotalMessages] = useState(0);
   const [search, setSearch] = useState("");
   const [searchMode, setSearchMode] = useState<KafkaSearchMode>(() => {
@@ -746,111 +695,6 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
     return result;
   }
 
-  const decoder = useMemo<DecodeConfig | null>(() => {
-    if (decodeFormat === "thrift") {
-      const profile = profiles.find((p) => p.id === selectedProfileId);
-      if (!profile || !selectedStructName) return null;
-      return {
-        format: "thrift",
-        idl: profile.idl,
-        structName: selectedStructName,
-        protocol: profile.protocol ?? "binary",
-      };
-    }
-    if (decodeFormat === "avro") {
-      const profile = avroProfiles.find((p) => p.id === selectedAvroProfileId);
-      if (!profile) return null;
-      return { format: "avro", schema: profile.schema };
-    }
-    const profile = protobufProfiles.find(
-      (p) => p.id === selectedProtobufProfileId,
-    );
-    if (!profile || !profile.messageName) return null;
-    return {
-      format: "protobuf",
-      proto: profile.proto,
-      messageName: profile.messageName,
-    };
-  }, [
-    decodeFormat,
-    profiles,
-    selectedProfileId,
-    selectedStructName,
-    avroProfiles,
-    selectedAvroProfileId,
-    protobufProfiles,
-    selectedProtobufProfileId,
-  ]);
-
-  useEffect(() => {
-    localStorage.setItem("kafka-thrift-profiles", JSON.stringify(profiles));
-  }, [profiles]);
-  useEffect(() => {
-    localStorage.setItem("kafka-avro-profiles", JSON.stringify(avroProfiles));
-  }, [avroProfiles]);
-  useEffect(() => {
-    localStorage.setItem(
-      "kafka-protobuf-profiles",
-      JSON.stringify(protobufProfiles),
-    );
-  }, [protobufProfiles]);
-
-  useEffect(() => {
-    localStorage.setItem("kafka-thrift-selected-profile-id", selectedProfileId);
-  }, [selectedProfileId]);
-
-  useEffect(() => {
-    localStorage.setItem("kafka-thrift-selected-struct", selectedStructName);
-  }, [selectedStructName]);
-
-  useEffect(() => {
-    localStorage.setItem("kafka-decode-format", decodeFormat);
-  }, [decodeFormat]);
-
-  useEffect(() => {
-    localStorage.setItem(
-      "kafka-avro-selected-profile-id",
-      selectedAvroProfileId,
-    );
-  }, [selectedAvroProfileId]);
-
-  useEffect(() => {
-    localStorage.setItem(
-      "kafka-protobuf-selected-profile-id",
-      selectedProtobufProfileId,
-    );
-  }, [selectedProtobufProfileId]);
-
-  useEffect(() => {
-    if (!selectedProfileId) {
-      setProfileStructs([]);
-      return;
-    }
-    const profile = profiles.find((p) => p.id === selectedProfileId);
-    if (!profile) {
-      setProfileStructs([]);
-      return;
-    }
-    setLoadingProfileStructs(true);
-    api
-      .parseThriftIDL(profile.idl)
-      .then((names) => {
-        setProfileStructs(names);
-        setSelectedStructName((prev) => {
-          if (names.includes(prev)) return prev;
-          return profile.structName && names.includes(profile.structName)
-            ? profile.structName
-            : names.length === 1
-              ? names[0]
-              : "";
-        });
-      })
-      .catch(() => {
-        setProfileStructs([]);
-      })
-      .finally(() => setLoadingProfileStructs(false));
-  }, [selectedProfileId, profiles]);
-
   const paletteCommands = useKafkaPaletteCommands({
     connections,
     activeId,
@@ -1206,122 +1050,13 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
             </section>
 
             {viewMode === "consumers" ? (
-              <section className="kafka-consumer-details">
-                {loadingConsumers ? (
-                  <div className="muted kafka-consumer-placeholder">
-                    Loading consumers…
-                  </div>
-                ) : !selectedConsumerGroup ? (
-                  <div className="muted kafka-consumer-placeholder">
-                    {consumerGroups.length === 0
-                      ? "No consumer groups found"
-                      : "Select a consumer group to view its details"}
-                  </div>
-                ) : (
-                  <>
-                    <div className="kafka-consumer-detail-header">
-                      <div>
-                        <div className="muted kafka-consumer-eyebrow">
-                          Consumer group
-                        </div>
-                        <h2 title={selectedConsumerGroup.groupId}>
-                          {selectedConsumerGroup.groupId}
-                        </h2>
-                      </div>
-                      <span
-                        className={`group-state state-${selectedConsumerGroup.state.toLowerCase()}`}
-                      >
-                        {selectedConsumerGroup.state}
-                      </span>
-                    </div>
-                    <div className="kafka-consumer-summary">
-                      <div>
-                        <span className="muted">Protocol</span>
-                        <strong>{selectedConsumerGroup.protocol || "—"}</strong>
-                      </div>
-                      <div>
-                        <span className="muted">Members</span>
-                        <strong>{selectedConsumerGroup.members.length}</strong>
-                      </div>
-                      <div>
-                        <span className="muted">Topics</span>
-                        <strong>{selectedConsumerTopics.length}</strong>
-                      </div>
-                    </div>
-                    <div className="kafka-consumer-detail-section">
-                      <div className="kafka-section-heading">
-                        <h3>Subscribed topics</h3>
-                        <span className="muted">
-                          {selectedConsumerTopics.length}
-                        </span>
-                      </div>
-                      {selectedConsumerTopics.length > 0 ? (
-                        <div className="kafka-consumer-topic-list">
-                          {selectedConsumerTopics.map((topic) => (
-                            <button
-                              className="kafka-subscribed-topic"
-                              key={topic}
-                              title={`Open ${topic}`}
-                              onClick={() => openSubscribedTopic(topic)}
-                            >
-                              {topic} <span aria-hidden="true">→</span>
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="muted kafka-consumer-empty">
-                          No active topic assignments
-                        </div>
-                      )}
-                    </div>
-                    <div className="kafka-consumer-detail-section">
-                      <div className="kafka-section-heading">
-                        <h3>Members</h3>
-                        <span className="muted">
-                          {selectedConsumerGroup.members.length}
-                        </span>
-                      </div>
-                      {selectedConsumerGroup.members.length > 0 ? (
-                        <div className="kafka-consumer-members">
-                          {selectedConsumerGroup.members.map((member) => (
-                            <div
-                              className="kafka-consumer-member"
-                              key={member.memberId}
-                            >
-                              <div className="kafka-consumer-member-info">
-                                <span
-                                  className="kafka-browser-member-name"
-                                  title={member.clientId}
-                                >
-                                  {member.clientId || member.memberId}
-                                </span>
-                                <span
-                                  className="muted kafka-browser-member-host"
-                                  title={member.clientHost}
-                                >
-                                  {member.clientHost}
-                                </span>
-                              </div>
-                              <span className="muted">
-                                {member.assignments.reduce(
-                                  (count, assignment) =>
-                                    count + assignment.partitions.length,
-                                  0,
-                                )}{" "}
-                                partitions
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="muted kafka-consumer-empty">
-                          No active members
-                        </div>
-                      )}
-                    </div>
-                  </>
-                )}
-              </section>
+              <KafkaConsumerDetails
+                loading={loadingConsumers}
+                consumerGroup={selectedConsumerGroup}
+                consumerGroupsCount={consumerGroups.length}
+                subscribedTopics={selectedConsumerTopics}
+                onOpenTopic={openSubscribedTopic}
+              />
             ) : (
               <section className="kafka-messages">
                 <div className="kafka-message-tools">
