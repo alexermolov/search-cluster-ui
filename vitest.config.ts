@@ -12,7 +12,10 @@ export default defineConfig({
     restoreMocks: true,
     coverage: {
       provider: "v8",
-      include: ["src/renderer/src/components/redis/**/*.{ts,tsx}"],
+      include: [
+        "src/renderer/src/components/redis/**/*.{ts,tsx}",
+        "src/renderer/src/components/kafka/**/*.{ts,tsx}",
+      ],
       exclude: ["**/*.test.{ts,tsx}", "**/*.d.ts"],
     },
   },
