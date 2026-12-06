@@ -1,0 +1,131 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { KafkaMessageTools } from "../KafkaMessageTools";
+
+type Props = Parameters<typeof KafkaMessageTools>[0];
+
+function makeTools(overrides: Partial<Props> = {}): Props {
+  return {
+    selectedTopic: "orders",
+    loadingMessages: false,
+    fetch: {
+      mode: "end",
+      onModeChange: vi.fn(),
+      partition: 0,
+      onPartitionChange: vi.fn(),
+      partitionCount: 3,
+      offset: "0",
+      onOffsetChange: vi.fn(),
+      limit: 20,
+      onLimitChange: vi.fn(),
+      onLoad: vi.fn(),
+      liveTail: false,
+      onLiveTailChange: vi.fn(),
+    },
+    search: {
+      mode: "text",
+      onModeChange: vi.fn(),
+      value: "",
+      onValueChange: vi.fn(),
+      onOpenCelEditor: vi.fn(),
+      onSearch: vi.fn(),
+      onCancel: vi.fn(),
+      searching: false,
+      celError: null,
+    },
+    topicActions: {
+      onOpenDetail: vi.fn(),
+      onProduce: vi.fn(),
+      onBatchProduce: vi.fn(),
+    },
+    decode: {
+      format: "thrift",
+      onFormatChange: vi.fn(),
+      onOpenThriftProfiles: vi.fn(),
+      onOpenAvroProfiles: vi.fn(),
+      onOpenProtobufProfiles: vi.fn(),
+      thrift: {
+        profiles: [],
+        selectedProfileId: "",
+        onSelectProfile: vi.fn(),
+        structs: [],
+        selectedStructName: "",
+        onSelectStruct: vi.fn(),
+        loadingStructs: false,
+      },
+      avro: { profiles: [], selectedProfileId: "", onSelectProfile: vi.fn() },
+      protobuf: {
+        profiles: [],
+        selectedProfileId: "",
+        onSelectProfile: vi.fn(),
+      },
+    },
+    ...overrides,
+  };
+}
+
+describe("KafkaMessageTools", () => {
+  it("renders the tool groups and primary actions", () => {
+    render(<KafkaMessageTools {...makeTools()} />);
+    expect(screen.getByText("Load messages")).toBeInTheDocument();
+    expect(screen.getByText("Filter / search")).toBeInTheDocument();
+    expect(screen.getByText("Topic actions")).toBeInTheDocument();
+    expect(screen.getByText("Decode")).toBeInTheDocument();
+    expect(screen.getByText("Search history")).toBeInTheDocument();
+    expect(screen.getByText("Batch send")).toBeInTheDocument();
+  });
+
+  it("shows partition and offset inputs in offset mode", () => {
+    const props = makeTools({
+      fetch: { ...makeTools().fetch, mode: "offset" },
+    });
+    render(<KafkaMessageTools {...props} />);
+    expect(screen.getByLabelText("Start offset")).toBeInTheDocument();
+    expect(screen.getByLabelText("Partition for offset")).toBeInTheDocument();
+    expect(screen.getByText("Offsets are per partition")).toBeInTheDocument();
+  });
+
+  it("invokes load and topic actions", () => {
+    const props = makeTools();
+    render(<KafkaMessageTools {...props} />);
+    fireEvent.click(screen.getByText("Load"));
+    fireEvent.click(screen.getByText("Details"));
+    fireEvent.click(screen.getByText("Send event"));
+    expect(props.fetch.onLoad).toHaveBeenCalled();
+    expect(props.topicActions.onOpenDetail).toHaveBeenCalled();
+    expect(props.topicActions.onProduce).toHaveBeenCalled();
+  });
+
+  it("toggles live tail", () => {
+    const props = makeTools();
+    render(<KafkaMessageTools {...props} />);
+    fireEvent.click(screen.getByLabelText("Live tail"));
+    expect(props.fetch.onLiveTailChange).toHaveBeenCalledWith(true);
+  });
+
+  it("changes the search language", () => {
+    const props = makeTools();
+    render(<KafkaMessageTools {...props} />);
+    fireEvent.change(screen.getByLabelText("Search query language"), {
+      target: { value: "cel" },
+    });
+    expect(props.search.onModeChange).toHaveBeenCalledWith("cel");
+  });
+
+  it("renders schema options when decoding with avro", () => {
+    const props = makeTools({
+      decode: {
+        ...makeTools().decode,
+        format: "avro",
+        avro: {
+          profiles: [{ id: "a1", name: "User", schema: "{}" }],
+          selectedProfileId: "",
+          onSelectProfile: vi.fn(),
+        },
+      },
+    });
+    render(<KafkaMessageTools {...props} />);
+    expect(screen.getByText("Select schema…")).toBeInTheDocument();
+    expect(screen.getByText("User")).toBeInTheDocument();
+  });
+});

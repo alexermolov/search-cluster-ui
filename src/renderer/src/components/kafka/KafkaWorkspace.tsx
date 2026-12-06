@@ -43,10 +43,16 @@ import {
   type KafkaProduceDraft,
   EMPTY_KAFKA_PRODUCE_DRAFT,
 } from "./KafkaProduceDialog";
-import { KafkaMessageAccordion, type DecodeFormat } from "./KafkaMessageAccordion";
 import { KafkaTopicDetailDialog } from "./KafkaTopicDetailDialog";
 import { KafkaConsumerDetails } from "./KafkaConsumerDetails";
 import { useKafkaProfiles } from "./useKafkaProfiles";
+import { KafkaSidebar } from "./KafkaSidebar";
+import { KafkaBrowserPanel } from "./KafkaBrowserPanel";
+import {
+  KafkaMessageTools,
+  type KafkaFetchMode,
+} from "./KafkaMessageTools";
+import { KafkaMessageList } from "./KafkaMessageList";
 
 const LIVE_TAIL_INTERVAL_MS = 3000;
 const LIVE_TAIL_LIMIT = 100;
@@ -105,9 +111,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   const [searching, setSearching] = useState(false);
   const [searchCancelled, setSearchCancelled] = useState(false);
   const [limit, setLimit] = useState(20);
-  const [fetchMode, setFetchMode] = useState<"beginning" | "end" | "offset">(
-    "end",
-  );
+  const [fetchMode, setFetchMode] = useState<KafkaFetchMode>("end");
   const [offsetPartition, setOffsetPartition] = useState(0);
   const [messageOffset, setMessageOffset] = useState("0");
   const [liveTail, setLiveTail] = useState(false);
@@ -291,6 +295,14 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
       }
     },
     [cancelSearch, cancelMessages],
+  );
+
+  const selectConnection = useCallback(
+    (id: string) => {
+      setActiveId(id);
+      void reloadTopics(id);
+    },
+    [reloadTopics],
   );
 
   const reloadConsumerGroups = useCallback(
@@ -698,13 +710,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   const paletteCommands = useKafkaPaletteCommands({
     connections,
     activeId,
-    onSelectConnection: useCallback(
-      (id: string) => {
-        setActiveId(id);
-        void reloadTopics(id);
-      },
-      [setActiveId, reloadTopics],
-    ),
+    onSelectConnection: selectConnection,
     viewMode,
     onSetViewMode: setViewMode,
     topics,
@@ -752,106 +758,21 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="app">
-      <aside className="sidebar kafka-sidebar">
-        <div className="sidebar-header">
-          <span className="logo">◈</span> Kafka Browser
-          <span className="spacer" />
-          <button
-            className="icon-btn"
-            title="Command palette (Ctrl+K)"
-            onClick={() => setPaletteOpen(true)}
-          >
-            ⌘K
-          </button>
-          <button
-            className="icon-btn"
-            title={
-              theme === "dark"
-                ? "Switch to light theme"
-                : "Switch to dark theme"
-            }
-            onClick={toggleTheme}
-          >
-            {theme === "dark" ? "☀" : "☾"}
-          </button>
-        </div>
-        <div className="product-row">
-          <button className="btn btn-block" onClick={onClose}>
-            ← Product selection
-          </button>
-          <button
-            className="btn tools-btn"
-            title="Tools (date & time formats)"
-            onClick={() => setToolsOpen(true)}
-          >
-            ⚙
-          </button>
-        </div>
-        <div className="sidebar-label">Kafka connections</div>
-        <div className="conn-list">
-          {connections.map((connection) => (
-            <div
-              key={connection.id}
-              className={`conn-item${connection.id === activeId ? " active" : ""}`}
-              onClick={() => {
-                setActiveId(connection.id);
-                void reloadTopics(connection.id);
-              }}
-            >
-              <span
-                className={`dot dot-${connection.id === activeId ? "green" : "unknown"}`}
-              />
-              <div className="conn-meta">
-                <div className="conn-name">{connection.name}</div>
-                <div className="conn-url">{connection.brokers}</div>
-              </div>
-              <div className="conn-actions">
-                <button
-                  title="Share"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void shareConnection(connection);
-                  }}
-                >
-                  ⎘
-                </button>
-                <button
-                  title="Edit"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setEditor(connection);
-                  }}
-                >
-                  ✎
-                </button>
-                <button
-                  title="Delete"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void remove(connection);
-                  }}
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-          ))}
-          {connections.length === 0 && (
-            <div className="conn-empty">No Kafka connections</div>
-          )}
-        </div>
-        <div style={{ display: "flex", gap: "6px" }}>
-          <button
-            className="btn btn-primary btn-block"
-            onClick={() => setEditor(null)}
-          >
-            + Add
-          </button>
-          <button className="btn btn-block" onClick={() => setImportOpen(true)}>
-            Import
-          </button>
-        </div>
-      </aside>
+      <KafkaSidebar
+        connections={connections}
+        activeId={activeId}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onOpenPalette={() => setPaletteOpen(true)}
+        onClose={onClose}
+        onOpenTools={() => setToolsOpen(true)}
+        onSelectConnection={selectConnection}
+        onShareConnection={(connection) => void shareConnection(connection)}
+        onEditConnection={setEditor}
+        onDeleteConnection={(connection) => void remove(connection)}
+        onAddConnection={() => setEditor(null)}
+        onImport={() => setImportOpen(true)}
+      />
 
       <main className="workspace kafka-workspace">
         <header className="ws-header">
@@ -905,149 +826,27 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
           <div
             className={`kafka-content${viewMode === "consumers" ? " kafka-consumers-mode" : ""}`}
           >
-            <section className="kafka-topics">
-              <div className="kafka-section-heading">
-                <h2>{viewMode === "topics" ? "Topics" : "Consumers"}</h2>
-                <div className="kafka-topic-actions">
-                  <span className="muted">
-                    {viewMode === "topics"
-                      ? topics.length
-                      : `${consumerGroups.reduce((count, group) => count + group.members.length, 0)} consumers · ${consumerGroups.length} groups`}
-                  </span>
-                  {viewMode === "topics" && (
-                    <button
-                      className="btn"
-                      onClick={() => setCreatingTopic(true)}
-                    >
-                      + Create
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div
-                className="kafka-detail-tabs kafka-browser-tabs"
-                role="tablist"
-                aria-label="Kafka browser mode"
-              >
-                <button
-                  className={`kafka-detail-tab${viewMode === "topics" ? " active" : ""}`}
-                  role="tab"
-                  aria-selected={viewMode === "topics"}
-                  onClick={() => setViewMode("topics")}
-                >
-                  Topics
-                </button>
-                <button
-                  className={`kafka-detail-tab${viewMode === "consumers" ? " active" : ""}`}
-                  role="tab"
-                  aria-selected={viewMode === "consumers"}
-                  onClick={() => setViewMode("consumers")}
-                >
-                  Consumers
-                </button>
-              </div>
-              <input
-                className="input"
-                aria-label={
-                  viewMode === "topics"
-                    ? "Filter topics"
-                    : "Search consumer groups"
-                }
-                placeholder={
-                  viewMode === "topics"
-                    ? "Filter topics…"
-                    : "Search groups, clients, topics…"
-                }
-                value={viewMode === "topics" ? topicFilter : consumerFilter}
-                onChange={(event) =>
-                  viewMode === "topics"
-                    ? setTopicFilter(event.target.value)
-                    : setConsumerFilter(event.target.value)
-                }
-              />
-              {viewMode === "topics" ? (
-                <div className="kafka-topic-list">
-                  {visibleTopics.map((topic) => (
-                    <div
-                      key={topic.name}
-                      className={`kafka-topic-row${selectedTopic === topic.name ? " active" : ""}`}
-                    >
-                      <span
-                        className="topic-name"
-                        onClick={() => void loadMessages(topic.name)}
-                        title="Load messages"
-                      >
-                        {topic.name}
-                      </span>
-                      <span className="topic-meta muted">
-                        {topic.partitions}p
-                      </span>
-                      <span className="topic-actions">
-                        <button
-                          title="Topic details"
-                          onClick={() => void openTopicDetail(topic.name)}
-                        >
-                          ℹ
-                        </button>
-                        <button
-                          title="Delete topic"
-                          onClick={() => void removeTopic(topic.name)}
-                        >
-                          ✕
-                        </button>
-                      </span>
-                    </div>
-                  ))}
-                  {!loadingTopics && topics.length === 0 && (
-                    <div className="muted kafka-empty-topics">
-                      No topics found
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="kafka-topic-list kafka-consumer-list">
-                  {visibleConsumerGroups.map((group) => (
-                    <button
-                      className={`kafka-consumer-row${selectedConsumerGroupId === group.groupId ? " active" : ""}`}
-                      key={group.groupId}
-                      onClick={() => setSelectedConsumerGroupId(group.groupId)}
-                      title={group.groupId}
-                    >
-                      <span className="kafka-consumer-row-name">
-                        {group.groupId}
-                      </span>
-                      <span className="kafka-consumer-row-meta">
-                        <span
-                          className={`group-state state-${group.state.toLowerCase()}`}
-                        >
-                          {group.state}
-                        </span>
-                        <span className="muted">
-                          {group.members.length} members
-                        </span>
-                      </span>
-                    </button>
-                  ))}
-                  {!loadingConsumers && consumerGroups.length === 0 && (
-                    <div className="muted kafka-empty-topics">
-                      No consumer groups found
-                    </div>
-                  )}
-                  {!loadingConsumers &&
-                    consumerGroups.length > 0 &&
-                    visibleConsumerGroups.length === 0 && (
-                      <div className="muted kafka-empty-topics">
-                        No consumers match this search
-                      </div>
-                    )}
-                  {loadingConsumers && (
-                    <div className="muted kafka-empty-topics">
-                      Loading consumers…
-                    </div>
-                  )}
-                </div>
-              )}
-            </section>
+            <KafkaBrowserPanel
+              viewMode={viewMode}
+              onSetViewMode={setViewMode}
+              topics={topics}
+              visibleTopics={visibleTopics}
+              loadingTopics={loadingTopics}
+              selectedTopic={selectedTopic}
+              onLoadMessages={(topic) => void loadMessages(topic)}
+              onOpenTopicDetail={(topic) => void openTopicDetail(topic)}
+              onDeleteTopic={(topic) => void removeTopic(topic)}
+              topicFilter={topicFilter}
+              onTopicFilterChange={setTopicFilter}
+              consumerFilter={consumerFilter}
+              onConsumerFilterChange={setConsumerFilter}
+              consumerGroups={consumerGroups}
+              visibleConsumerGroups={visibleConsumerGroups}
+              loadingConsumers={loadingConsumers}
+              selectedConsumerGroupId={selectedConsumerGroupId}
+              onSelectConsumerGroup={setSelectedConsumerGroupId}
+              onCreateTopic={() => setCreatingTopic(true)}
+            />
 
             {viewMode === "consumers" ? (
               <KafkaConsumerDetails
@@ -1059,394 +858,100 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
               />
             ) : (
               <section className="kafka-messages">
-                <div className="kafka-message-tools">
-                  <div className="kafka-tool-group">
-                    <div className="kafka-tool-label">Load messages</div>
-                    <div className="kafka-tool-controls">
-                      <select
-                        className="input kafka-mode"
-                        aria-label="Message loading position"
-                        value={fetchMode}
-                        onChange={(event) => {
-                          const mode = event.target.value;
-                          if (
-                            mode === "beginning" ||
-                            mode === "end" ||
-                            mode === "offset"
-                          ) {
-                            setFetchMode(mode);
-                          }
-                        }}
-                        disabled={!selectedTopic || loadingMessages}
-                      >
-                        <option value="end">From end</option>
-                        <option value="beginning">From beginning</option>
-                        <option value="offset">From offset…</option>
-                      </select>
-                      {fetchMode === "offset" && (
-                        <>
-                          <select
-                            className="input kafka-partition"
-                            aria-label="Partition for offset"
-                            value={offsetPartition}
-                            onChange={(event) =>
-                              setOffsetPartition(Number(event.target.value))
-                            }
-                            disabled={!selectedTopic || loadingMessages}
-                          >
-                            {Array.from(
-                              {
-                                length:
-                                  topics.find(
-                                    (item) => item.name === selectedTopic,
-                                  )?.partitions ?? 0,
-                              },
-                              (_, partition) => (
-                                <option key={partition} value={partition}>
-                                  Partition {partition}
-                                </option>
-                              ),
-                            )}
-                          </select>
-                          <input
-                            className="input kafka-offset"
-                            aria-label="Start offset"
-                            inputMode="numeric"
-                            placeholder="Offset"
-                            value={messageOffset}
-                            onChange={(event) =>
-                              setMessageOffset(event.target.value)
-                            }
-                            disabled={!selectedTopic || loadingMessages}
-                          />
-                          <span className="muted kafka-offset-hint">
-                            Offsets are per partition
-                          </span>
-                        </>
-                      )}
-                      <select
-                        className="input kafka-limit"
-                        aria-label="Maximum messages to load"
-                        value={limit}
-                        onChange={(event) =>
-                          setLimit(Number(event.target.value))
-                        }
-                        disabled={!selectedTopic || loadingMessages}
-                      >
-                        {[10, 20, 50, 100].map((count) => (
-                          <option key={count} value={count}>
-                            {count} messages
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        className="btn btn-primary kafka-tool-action"
-                        onClick={() => void loadMessages()}
-                        disabled={!selectedTopic || loadingMessages}
-                      >
-                        {loadingMessages ? "Loading…" : "Load"}
-                      </button>
-                      <label
-                        className={`kafka-live-toggle${!selectedTopic ? " disabled" : ""}`}
-                        title="Continuously poll new messages from the tail of this topic"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={liveTail}
-                          disabled={!selectedTopic}
-                          onChange={(event) =>
-                            setLiveTail(event.target.checked)
-                          }
-                        />
-                        {liveTail && selectedTopic ? (
-                          <span className="kafka-live-dot" aria-hidden="true" />
-                        ) : null}
-                        Live tail
-                      </label>
-                    </div>
-                  </div>
-                  <div className="kafka-tool-group">
-                    <div className="kafka-tool-label">Filter / search</div>
-                    <div className="kafka-tool-controls">
-                      <select
-                        className="input kafka-search-mode"
-                        aria-label="Search query language"
-                        value={searchMode}
-                        onChange={(event) => {
-                          const mode = event.target.value as KafkaSearchMode;
-                          cancelSearch();
-                          setSearchMode(mode);
-                          setSearchResults(null);
-                          setSearchScanned(0);
-                          try {
-                            localStorage.setItem("kafka-search-mode", mode);
-                          } catch {
-                            /* ignore */
-                          }
-                        }}
-                        disabled={!selectedTopic}
-                      >
-                        <option value="text">Text</option>
-                        <option value="cel">CEL</option>
-                      </select>
-                      {searchMode === "text" ? (
-                        <input
-                          className="input kafka-search-input"
-                          value={search}
-                          placeholder="Filter loaded messages or search topic history…"
-                          disabled={!selectedTopic}
-                          onChange={(event) => {
-                            cancelSearch();
-                            setSearch(event.target.value);
-                            setSearchResults(null);
-                            setSearchScanned(0);
-                          }}
-                        />
-                      ) : (
-                        <input
-                          className="input kafka-search-input"
-                          readOnly
-                          value={search}
-                          placeholder="Edit filter for loaded messages and history…"
-                          disabled={!selectedTopic}
-                          onClick={() => setCelEditorOpen(true)}
-                        />
-                      )}
-                      <button
-                        className="btn kafka-search-history kafka-tool-action"
-                        onClick={() => void searchTopic()}
-                        disabled={
-                          !selectedTopic ||
-                          !search.trim() ||
-                          searching ||
-                          loadingMessages ||
-                          (searchMode === "cel" && celFilter.error !== null)
-                        }
-                      >
-                        Search history
-                      </button>
-                      {searching && (
-                        <button className="btn" onClick={cancelSearch}>
-                          Cancel
-                        </button>
-                      )}
-                      {searchMode === "cel" && celFilter.error && (
-                        <span className="kafka-search-error">
-                          {celFilter.error}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="kafka-tool-group">
-                    <div className="kafka-tool-label">Topic actions</div>
-                    <div className="kafka-tool-controls">
-                      <button
-                        className="btn"
-                        onClick={() =>
-                          selectedTopic && void openTopicDetail(selectedTopic)
-                        }
-                        disabled={!selectedTopic}
-                      >
-                        Details
-                      </button>
-                      <button
-                        className="btn"
-                        onClick={() => setProducing(true)}
-                        disabled={!selectedTopic}
-                      >
-                        Send event
-                      </button>
-                      <button
-                        className="btn"
-                        onClick={() => setBatchProducing(true)}
-                        disabled={!selectedTopic}
-                      >
-                        Batch send
-                      </button>
-                    </div>
-                  </div>
-                  <div className="kafka-tool-group">
-                    <div className="kafka-tool-label">Decode</div>
-                    <div className="kafka-tool-controls">
-                      <select
-                        className="input"
-                        value={decodeFormat}
-                        onChange={(event) =>
-                          setDecodeFormat(event.target.value as DecodeFormat)
-                        }
-                      >
-                        <option value="thrift">Thrift</option>
-                        <option value="avro">Avro</option>
-                        <option value="protobuf">Protobuf</option>
-                      </select>
-                      <button
-                        className="btn"
-                        onClick={() => setProfilesOpen(true)}
-                      >
-                        Thrift profiles
-                      </button>
-                      <button
-                        className="btn"
-                        onClick={() => setAvroProfilesOpen(true)}
-                      >
-                        Avro profiles
-                      </button>
-                      <button
-                        className="btn"
-                        onClick={() => setProtobufProfilesOpen(true)}
-                      >
-                        Protobuf profiles
-                      </button>
-                      {decodeFormat === "thrift" && (
-                        <>
-                          <select
-                            className="input kafka-profile-select"
-                            value={selectedProfileId}
-                            onChange={(event) =>
-                              setSelectedProfileId(event.target.value)
-                            }
-                            disabled={!profiles.length}
-                          >
-                            <option value="">
-                              {profiles.length
-                                ? "Select profile…"
-                                : "No profiles"}
-                            </option>
-                            {profiles.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name}
-                              </option>
-                            ))}
-                          </select>
-                          {selectedProfileId && (
-                            <select
-                              className="input kafka-struct-select"
-                              value={selectedStructName}
-                              onChange={(event) =>
-                                setSelectedStructName(event.target.value)
-                              }
-                              disabled={
-                                !profileStructs.length || loadingProfileStructs
-                              }
-                            >
-                              <option value="">
-                                {loadingProfileStructs
-                                  ? "Parsing…"
-                                  : "Select struct…"}
-                              </option>
-                              {profileStructs.map((s) => (
-                                <option key={s} value={s}>
-                                  {s}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </>
-                      )}
-                      {decodeFormat === "avro" && (
-                        <select
-                          className="input kafka-profile-select"
-                          value={selectedAvroProfileId}
-                          onChange={(event) =>
-                            setSelectedAvroProfileId(event.target.value)
-                          }
-                          disabled={!avroProfiles.length}
-                        >
-                          <option value="">
-                            {avroProfiles.length
-                              ? "Select schema…"
-                              : "No schemas"}
-                          </option>
-                          {avroProfiles.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                      {decodeFormat === "protobuf" && (
-                        <select
-                          className="input kafka-profile-select"
-                          value={selectedProtobufProfileId}
-                          onChange={(event) =>
-                            setSelectedProtobufProfileId(event.target.value)
-                          }
-                          disabled={!protobufProfiles.length}
-                        >
-                          <option value="">
-                            {protobufProfiles.length
-                              ? "Select message…"
-                              : "No contracts"}
-                          </option>
-                          {protobufProfiles.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.messageName || p.name}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </div>
-                  </div>
-                </div>
-                <div className="kafka-section-heading">
-                  <h2>{selectedTopic || "Select a topic"}</h2>
-                  <span className="muted">
-                    {liveTail && selectedTopic
-                      ? "Live · "
-                      : loadingMessages
-                        ? "Loading messages…"
-                        : searchResults === null
-                          ? `${visibleMessages.length} shown · ${totalMessages.toLocaleString()} available`
-                          : `${visibleMessages.length} search results`}
-                  </span>
-                </div>
-                {searchResults !== null && (
-                  <div className="muted kafka-search-status">
-                    {searching
-                      ? "Searching full topic history"
-                      : searchCancelled
-                        ? "Search cancelled"
-                        : "Search complete"}
-                    {" · "}
-                    {searchScanned.toLocaleString()} messages scanned
-                    {" · "}
-                    {searchResults.length} shown
-                  </div>
-                )}
-                <div className="kafka-message-list">
-                  {visibleMessages.map((message) => (
-                    <KafkaMessageAccordion
-                      key={`${message.topic}-${message.partition}-${message.offset}`}
-                      message={message}
-                      decoder={decoder}
-                      loadingProfile={
-                        decodeFormat === "thrift" && loadingProfileStructs
+                <KafkaMessageTools
+                  selectedTopic={selectedTopic}
+                  loadingMessages={loadingMessages}
+                  fetch={{
+                    mode: fetchMode,
+                    onModeChange: setFetchMode,
+                    partition: offsetPartition,
+                    onPartitionChange: setOffsetPartition,
+                    partitionCount:
+                      topics.find((item) => item.name === selectedTopic)
+                        ?.partitions ?? 0,
+                    offset: messageOffset,
+                    onOffsetChange: setMessageOffset,
+                    limit,
+                    onLimitChange: setLimit,
+                    onLoad: () => void loadMessages(),
+                    liveTail,
+                    onLiveTailChange: setLiveTail,
+                  }}
+                  search={{
+                    mode: searchMode,
+                    onModeChange: (mode) => {
+                      cancelSearch();
+                      setSearchMode(mode);
+                      setSearchResults(null);
+                      setSearchScanned(0);
+                      try {
+                        localStorage.setItem("kafka-search-mode", mode);
+                      } catch {
+                        /* ignore */
                       }
-                    />
-                  ))}
-                  {selectedTopic &&
-                    !loadingMessages &&
-                    searchResults === null &&
-                    messages.length === 0 && (
-                      <div className="muted kafka-empty-messages">
-                        No messages found at this position
-                      </div>
-                    )}
-                  {searchResults !== null &&
-                    !searching &&
-                    visibleMessages.length === 0 && (
-                      <div className="muted kafka-empty-messages">
-                        No messages match this search
-                      </div>
-                    )}
-                  {searchResults === null &&
-                    messages.length > 0 &&
-                    visibleMessages.length === 0 && (
-                      <div className="muted kafka-empty-messages">
-                        No messages match this search
-                      </div>
-                    )}
-                </div>
+                    },
+                    value: search,
+                    onValueChange: (value) => {
+                      cancelSearch();
+                      setSearch(value);
+                      setSearchResults(null);
+                      setSearchScanned(0);
+                    },
+                    onOpenCelEditor: () => setCelEditorOpen(true),
+                    onSearch: () => void searchTopic(),
+                    onCancel: cancelSearch,
+                    searching,
+                    celError: celFilter.error,
+                  }}
+                  topicActions={{
+                    onOpenDetail: () => {
+                      if (selectedTopic) void openTopicDetail(selectedTopic);
+                    },
+                    onProduce: () => setProducing(true),
+                    onBatchProduce: () => setBatchProducing(true),
+                  }}
+                  decode={{
+                    format: decodeFormat,
+                    onFormatChange: setDecodeFormat,
+                    onOpenThriftProfiles: () => setProfilesOpen(true),
+                    onOpenAvroProfiles: () => setAvroProfilesOpen(true),
+                    onOpenProtobufProfiles: () => setProtobufProfilesOpen(true),
+                    thrift: {
+                      profiles,
+                      selectedProfileId,
+                      onSelectProfile: setSelectedProfileId,
+                      structs: profileStructs,
+                      selectedStructName,
+                      onSelectStruct: setSelectedStructName,
+                      loadingStructs: loadingProfileStructs,
+                    },
+                    avro: {
+                      profiles: avroProfiles,
+                      selectedProfileId: selectedAvroProfileId,
+                      onSelectProfile: setSelectedAvroProfileId,
+                    },
+                    protobuf: {
+                      profiles: protobufProfiles,
+                      selectedProfileId: selectedProtobufProfileId,
+                      onSelectProfile: setSelectedProtobufProfileId,
+                    },
+                  }}
+                />
+                <KafkaMessageList
+                  selectedTopic={selectedTopic}
+                  liveTail={liveTail}
+                  loadingMessages={loadingMessages}
+                  searchResults={searchResults}
+                  searchCancelled={searchCancelled}
+                  searchScanned={searchScanned}
+                  searching={searching}
+                  totalMessages={totalMessages}
+                  visibleMessages={visibleMessages}
+                  messages={messages}
+                  decoder={decoder}
+                  decodeFormat={decodeFormat}
+                  loadingProfileStructs={loadingProfileStructs}
+                />
               </section>
             )}
           </div>
