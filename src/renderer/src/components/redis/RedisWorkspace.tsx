@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
-  RedisClusterNodeInfo,
   RedisConnectionInput,
   RedisKeyDetail,
-  RedisKeyEntry,
   RedisKeySaveInput,
-  RedisServerInfo,
   StoredRedisConnection,
 } from "../../../../shared/types";
 import { api, errorMessage } from "../../api";
@@ -17,40 +14,25 @@ import { shareConnection, decodeFromBase64 } from "../../share";
 import { ImportDialog } from "../ImportDialog";
 import { ToolsDialog } from "../ToolsDialog";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { REDIS_COMMANDS } from "./constants";
-import { connectionAddress, mergeKeyPages } from "./utils";
+import { connectionAddress } from "./utils";
 import type { RedisTab } from "./types";
 import { RedisConnectionForm } from "./RedisConnectionForm";
 import { RedisKeyEditor, type KeyEditorState } from "./RedisKeyEditor";
 import { RedisTtlDialog } from "./RedisTtlDialog";
 import { RedisRenameDialog } from "./RedisRenameDialog";
 import { RedisKeysPanel } from "./RedisKeysPanel";
-import { RedisConsolePanel, type RedisConsoleEntry } from "./RedisConsolePanel";
+import { RedisConsolePanel } from "./RedisConsolePanel";
 import { RedisServerPanel } from "./RedisServerPanel";
 import { RedisClusterPanel } from "./RedisClusterPanel";
+import { useRedisKeys } from "./hooks/useRedisKeys";
+import { useRedisServerInfo } from "./hooks/useRedisServerInfo";
+import { useRedisClusterInfo } from "./hooks/useRedisClusterInfo";
+import { useRedisConsole } from "./hooks/useRedisConsole";
 
 export function RedisWorkspace({ onClose }: { onClose: () => void }) {
   const [connections, setConnections] = useState<StoredRedisConnection[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [tab, setTab] = useState<RedisTab>("keys");
-  const [keys, setKeys] = useState<RedisKeyEntry[]>([]);
-  const [keyPattern, setKeyPattern] = useState("");
-  const [scanMatch, setScanMatch] = useState("*");
-  const [cursor, setCursor] = useState("");
-  const [selectedKey, setSelectedKey] = useState<RedisKeyDetail | null>(null);
-  const [server, setServer] = useState<RedisServerInfo | null>(null);
-  const [command, setCommand] = useState("");
-  const [activeCommandSuggestion, setActiveCommandSuggestion] = useState(0);
-  const [commandSuggestionsDismissed, setCommandSuggestionsDismissed] =
-    useState(false);
-  const [commandOutput, setCommandOutput] = useState<RedisConsoleEntry[]>([]);
-  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
-  const [keyTreeTop, setKeyTreeTop] = useState(0);
-  const [keyTreeHeight, setKeyTreeHeight] = useState(600);
-  const [loadingKeys, setLoadingKeys] = useState(false);
-  const [loadingDetail, setLoadingDetail] = useState(false);
-  const [loadingServer, setLoadingServer] = useState(false);
-  const [runningCommand, setRunningCommand] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editor, setEditor] = useState<KeyEditorState | null>(null);
   const [connectionEditor, setConnectionEditor] = useState<
@@ -60,8 +42,6 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [selectedDb, setSelectedDb] = useState(0);
-  const [clusterNodes, setClusterNodes] = useState<RedisClusterNodeInfo[] | null>(null);
-  const [loadingCluster, setLoadingCluster] = useState(false);
   const [ttlDialogOpen, setTtlDialogOpen] = useState(false);
   const [renameDialogOpen, setRenameDialogOpen] = useState(false);
   const [confirmState, setConfirmState] = useState<{
@@ -72,145 +52,74 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
   } | null>(null);
   const theme = useApp((s) => s.theme);
   const toggleTheme = useApp((s) => s.toggleTheme);
-  const keyRequest = useRef(0);
-  const detailRequest = useRef(0);
-  const serverRequest = useRef(0);
-  const commandInput = useRef<HTMLInputElement>(null);
 
   const active =
     connections.find((connection) => connection.id === activeId) ?? null;
-  const commandPrefix = command.match(/^\s*(\S+)$/)?.[1] ?? null;
-  const commandSuggestions = useMemo(
-    () =>
-      commandPrefix && !commandSuggestionsDismissed
-        ? REDIS_COMMANDS.filter(([name]) =>
-            name.startsWith(commandPrefix.toUpperCase()),
-          ).slice(0, 8)
-        : [],
-    [commandPrefix, commandSuggestionsDismissed],
+
+  const {
+    keys,
+    keyPattern,
+    setKeyPattern,
+    cursor,
+    selectedKey,
+    setSelectedKey,
+    expandedFolders,
+    keyTreeTop,
+    keyTreeHeight,
+    loadingKeys,
+    loadingDetail,
+    reloadKeys,
+    selectKey,
+    resetDetail,
+    resetKeys,
+    toggleFolder,
+    handleTreeScroll,
+    setKeyTreeTop,
+  } = useRedisKeys({ setError });
+  const { server, loadingServer, loadServer, resetServer } = useRedisServerInfo(
+    { setError },
   );
+  const { clusterNodes, loadingCluster, loadCluster, resetCluster } =
+    useRedisClusterInfo(active, { setError });
+  const {
+    command,
+    changeCommand,
+    commandSuggestions,
+    activeCommandSuggestion,
+    setActiveCommandSuggestion,
+    dismissSuggestions,
+    completeCommand,
+    commandInput,
+    runningCommand,
+    commandOutput,
+    executeCommand,
+    clearConsole,
+  } = useRedisConsole({ active, setError });
 
   useEffect(() => {
     if (tab !== "keys") return;
     setKeyTreeTop(0);
-  }, [tab]);
-
-  function completeCommand(name: string): void {
-    const leadingWhitespace = command.match(/^\s*/)?.[0] ?? "";
-    const completed = `${leadingWhitespace}${name} `;
-    setCommand(completed);
-    setActiveCommandSuggestion(0);
-    setCommandSuggestionsDismissed(false);
-    requestAnimationFrame(() => {
-      commandInput.current?.focus();
-      commandInput.current?.setSelectionRange(
-        completed.length,
-        completed.length,
-      );
-    });
-  }
-
-  const reloadKeys = useCallback(
-    async (
-      connectionId: string,
-      append = false,
-      filter = keyPattern,
-    ): Promise<void> => {
-      const request = ++keyRequest.current;
-      const pattern = filter.trim();
-      const match = append
-        ? scanMatch
-        : pattern
-          ? pattern.includes("*") || pattern.includes("?")
-            ? pattern
-            : `*${pattern}*`
-          : "*";
-      const requestCursor = append ? cursor : "";
-      setLoadingKeys(true);
-      setError(null);
-      if (!append) {
-        setScanMatch(match);
-        setKeys([]);
-        setCursor("");
-        setExpandedFolders(new Set());
-        setKeyTreeTop(0);
-        setSelectedKey(null);
-        detailRequest.current += 1;
-      }
-      try {
-        const result = await api.scanRedisKeys(connectionId, {
-          pattern: match,
-          cursor: requestCursor,
-          count: 200,
-        });
-        if (request !== keyRequest.current) return;
-        setKeys((previous) =>
-          mergeKeyPages(append ? previous : [], result.keys),
-        );
-        setCursor(result.cursor);
-      } catch (reason) {
-        if (request === keyRequest.current) setError(errorMessage(reason));
-      } finally {
-        if (request === keyRequest.current) setLoadingKeys(false);
-      }
-    },
-    [scanMatch, cursor, keyPattern],
-  );
-
-  const loadServer = useCallback(
-    async (connectionId: string): Promise<void> => {
-      const request = ++serverRequest.current;
-      setLoadingServer(true);
-      try {
-        const result = await api.fetchRedisServerInfo(connectionId);
-        if (request === serverRequest.current) setServer(result);
-      } catch (reason) {
-        if (request === serverRequest.current) setError(errorMessage(reason));
-      } finally {
-        if (request === serverRequest.current) setLoadingServer(false);
-      }
-    },
-    [],
-  );
+  }, [tab, setKeyTreeTop]);
 
   const reloadKeysRef = useRef(reloadKeys);
   const loadServerRef = useRef(loadServer);
   reloadKeysRef.current = reloadKeys;
   loadServerRef.current = loadServer;
 
-  const loadCluster = useCallback(
-    async (connectionId: string): Promise<void> => {
-      if (!active || active.topology !== "cluster") return;
-      setLoadingCluster(true);
-      try {
-        const result = await api.fetchRedisClusterNodes(connectionId);
-        setClusterNodes(result);
-      } catch (reason) {
-        setError(errorMessage(reason));
-      } finally {
-        setLoadingCluster(false);
-      }
-    },
-    [active],
-  );
-
   const activate = useCallback(
     async (
       connectionId: string,
       config?: StoredRedisConnection,
     ): Promise<void> => {
-      keyRequest.current += 1;
-      detailRequest.current += 1;
-      serverRequest.current += 1;
       const cfg = config ?? connections.find((c) => c.id === connectionId);
       const initialDb = cfg?.db ?? 0;
       setActiveId(connectionId);
       setSelectedDb(initialDb);
       setTab("keys");
-      setServer(null);
-      setClusterNodes(null);
-      setSelectedKey(null);
-      setCommandOutput([]);
+      resetServer();
+      resetCluster();
+      resetDetail();
+      clearConsole();
       // SELECT mutates the cached connection, so re-apply the configured
       // database before reading keys; otherwise a database picked on a
       // previous visit would leak into this one. Cluster has a single
@@ -220,7 +129,15 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
       }
       await Promise.all([reloadKeys(connectionId), loadServer(connectionId)]);
     },
-    [reloadKeys, loadServer, connections],
+    [
+      reloadKeys,
+      loadServer,
+      connections,
+      resetServer,
+      resetCluster,
+      resetDetail,
+      clearConsole,
+    ],
   );
 
   useEffect(() => {
@@ -300,13 +217,9 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
       if (activeId === connection.id) {
         if (next[0]) await activate(next[0].id, next[0]);
         else {
-          keyRequest.current += 1;
-          detailRequest.current += 1;
-          serverRequest.current += 1;
+          resetKeys();
+          resetServer();
           setActiveId(null);
-          setKeys([]);
-          setSelectedKey(null);
-          setServer(null);
         }
       }
     } catch (reason) {
@@ -333,27 +246,19 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
     }
   }
 
-  async function selectKey(key: string): Promise<void> {
-    if (!active) return;
-    const request = ++detailRequest.current;
-    setLoadingDetail(true);
-    setError(null);
-    try {
-      const detail = await api.getRedisKey(active.id, key);
-      if (request === detailRequest.current) setSelectedKey(detail);
-    } catch (reason) {
-      if (request === detailRequest.current) setError(errorMessage(reason));
-    } finally {
-      if (request === detailRequest.current) setLoadingDetail(false);
-    }
-  }
+  const selectActiveKey = useCallback(
+    async (key: string): Promise<void> => {
+      if (active) await selectKey(active.id, key);
+    },
+    [active, selectKey],
+  );
 
   async function saveKey(input: RedisKeySaveInput): Promise<void> {
     if (!active) return;
     await api.saveRedisKey(active.id, input);
     setEditor(null);
     await reloadKeys(active.id);
-    await selectKey(input.key);
+    await selectActiveKey(input.key);
   }
 
   function deleteKey(key: string): void {
@@ -384,7 +289,7 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
     if (!active || !selectedKey) return;
     await api.setRedisKeyTtl(active.id, selectedKey.key, ttlMs);
     setTtlDialogOpen(false);
-    await selectKey(selectedKey.key);
+    await selectActiveKey(selectedKey.key);
     addToast("TTL updated", "success");
   }
 
@@ -395,29 +300,6 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
     setSelectedKey(null);
     await reloadKeys(active.id);
     addToast("Key renamed", "success");
-  }
-
-  async function executeCommand(): Promise<void> {
-    if (!active || !command.trim()) return;
-    const submitted = command;
-    setRunningCommand(true);
-    setError(null);
-    try {
-      const result = await api.runRedisCommand(active.id, submitted);
-      setCommandOutput((previous) =>
-        [...previous, { command: submitted, result }].slice(-100),
-      );
-    } catch (reason) {
-      const message = errorMessage(reason);
-      setCommandOutput((previous) =>
-        [
-          ...previous,
-          { command: submitted, result: null, error: message },
-        ].slice(-100),
-      );
-    } finally {
-      setRunningCommand(false);
-    }
   }
 
   function openCreateKey(): void {
@@ -439,20 +321,6 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
     return () => void reloadKeys(active.id, true);
   }, [active, tab, reloadKeys]);
 
-  const handleToggleFolder = useCallback((fullKey: string) => {
-    setExpandedFolders((prev) => {
-      const next = new Set(prev);
-      if (next.has(fullKey)) next.delete(fullKey);
-      else next.add(fullKey);
-      return next;
-    });
-  }, []);
-
-  const handleTreeScroll = useCallback((top: number, height: number) => {
-    setKeyTreeTop(top);
-    setKeyTreeHeight(height);
-  }, []);
-
   const paletteCommands = useRedisPaletteCommands({
     connections,
     activeId,
@@ -467,13 +335,13 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
       if (tab === "keys") void reloadKeys(active.id);
       else if (tab === "server") void loadServer(active.id);
     }, [active, tab, reloadKeys, loadServer]),
-    onNewConnection: useCallback(
-      () => setConnectionEditor(null),
-      [setConnectionEditor],
-    ),
+    onNewConnection: useCallback(() => setConnectionEditor(null), []),
     onLoadMoreKeys: handleLoadMoreKeys,
-    onClearConsole: useCallback(() => setCommandOutput([]), [setCommandOutput]),
-    onFocusCommandInput: useCallback(() => commandInput.current?.focus(), []),
+    onClearConsole: clearConsole,
+    onFocusCommandInput: useCallback(
+      () => commandInput.current?.focus(),
+      [commandInput],
+    ),
     onBackToPicker: onClose,
     onExportConnections: async () => {
       const path = await api.exportRedisConnections();
@@ -697,11 +565,11 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
                 onSearch={() => void reloadKeys(active.id, false, keyPattern)}
                 cursor={cursor}
                 expandedFolders={expandedFolders}
-                onToggleFolder={handleToggleFolder}
+                onToggleFolder={toggleFolder}
                 treeTop={keyTreeTop}
                 treeHeight={keyTreeHeight}
                 onTreeScroll={handleTreeScroll}
-                onSelectKey={(key) => void selectKey(key)}
+                onSelectKey={(key) => void selectActiveKey(key)}
                 onLoadMore={() => void reloadKeys(active.id, true)}
                 onCreateKey={openCreateKey}
                 onEditKey={openEditKey}
@@ -714,21 +582,17 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
             {tab === "console" && (
               <RedisConsolePanel
                 command={command}
-                onChangeCommand={(value) => {
-                  setCommand(value);
-                  setActiveCommandSuggestion(0);
-                  setCommandSuggestionsDismissed(false);
-                }}
+                onChangeCommand={changeCommand}
                 suggestions={commandSuggestions}
                 activeSuggestion={activeCommandSuggestion}
                 onChangeActiveSuggestion={setActiveCommandSuggestion}
-                onDismissSuggestions={() => setCommandSuggestionsDismissed(true)}
+                onDismissSuggestions={dismissSuggestions}
                 onCompleteCommand={completeCommand}
                 inputRef={commandInput}
                 runningCommand={runningCommand}
                 output={commandOutput}
                 onRun={() => void executeCommand()}
-                onClear={() => setCommandOutput([])}
+                onClear={clearConsole}
               />
             )}
 
