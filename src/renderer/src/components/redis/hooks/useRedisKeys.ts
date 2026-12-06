@@ -22,23 +22,31 @@ export function useRedisKeys({ setError }: Options) {
   const [loadingDetail, setLoadingDetail] = useState(false);
   const keyRequest = useRef(0);
   const detailRequest = useRef(0);
+  // Mirror the scan state in refs so reloadKeys can stay stable while still
+  // reading the latest pattern/cursor when the caller omits them.
+  const keyPatternRef = useRef(keyPattern);
+  const scanMatchRef = useRef(scanMatch);
+  const cursorRef = useRef(cursor);
+  keyPatternRef.current = keyPattern;
+  scanMatchRef.current = scanMatch;
+  cursorRef.current = cursor;
 
   const reloadKeys = useCallback(
     async (
       connectionId: string,
       append = false,
-      filter = keyPattern,
+      filter?: string,
     ): Promise<void> => {
       const request = ++keyRequest.current;
-      const pattern = filter.trim();
+      const pattern = (filter ?? keyPatternRef.current).trim();
       const match = append
-        ? scanMatch
+        ? scanMatchRef.current
         : pattern
           ? pattern.includes("*") || pattern.includes("?")
             ? pattern
             : `*${pattern}*`
           : "*";
-      const requestCursor = append ? cursor : "";
+      const requestCursor = append ? cursorRef.current : "";
       setLoadingKeys(true);
       setError(null);
       if (!append) {
@@ -67,7 +75,7 @@ export function useRedisKeys({ setError }: Options) {
         if (request === keyRequest.current) setLoadingKeys(false);
       }
     },
-    [scanMatch, cursor, keyPattern, setError],
+    [setError],
   );
 
   const selectKey = useCallback(

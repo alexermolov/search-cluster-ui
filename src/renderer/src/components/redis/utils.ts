@@ -4,23 +4,30 @@ import type {
 } from "../../../../shared/types";
 import { REDIS_MAX_LOADED_KEYS } from "./constants";
 
+const keyCollator = new Intl.Collator();
+
+function compareKeys(a: string, b: string): number {
+  return keyCollator.compare(a, b);
+}
+
 export function mergeKeyPages(
   previous: RedisKeyEntry[],
   next: RedisKeyEntry[],
 ): RedisKeyEntry[] {
   const fresh = [
     ...new Map(next.map((entry) => [entry.key, entry])).values(),
-  ].sort((a, b) => a.key.localeCompare(b.key));
+  ].sort((a, b) => compareKeys(a.key, b.key));
   const merged: RedisKeyEntry[] = [];
   let oldIndex = 0;
   let newIndex = 0;
   while (oldIndex < previous.length && newIndex < fresh.length) {
     const oldEntry = previous[oldIndex];
     const newEntry = fresh[newIndex];
-    if (oldEntry.key.localeCompare(newEntry.key) < 0) {
+    const order = compareKeys(oldEntry.key, newEntry.key);
+    if (order < 0) {
       merged.push(oldEntry);
       oldIndex += 1;
-    } else if (oldEntry.key.localeCompare(newEntry.key) > 0) {
+    } else if (order > 0) {
       merged.push(newEntry);
       newIndex += 1;
     } else {

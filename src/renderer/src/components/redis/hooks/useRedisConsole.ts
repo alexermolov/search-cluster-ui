@@ -77,6 +77,10 @@ export function useRedisConsole({ active, setError }: Options) {
   }, [active, command, setError]);
 
   const clearConsole = useCallback(() => setCommandOutput([]), []);
+  const dismissSuggestions = useCallback(
+    () => setCommandSuggestionsDismissed(true),
+    [],
+  );
 
   return {
     command,
@@ -84,10 +88,7 @@ export function useRedisConsole({ active, setError }: Options) {
     commandSuggestions,
     activeCommandSuggestion,
     setActiveCommandSuggestion,
-    dismissSuggestions: useCallback(
-      () => setCommandSuggestionsDismissed(true),
-      [],
-    ),
+    dismissSuggestions,
     completeCommand,
     commandInput,
     runningCommand,

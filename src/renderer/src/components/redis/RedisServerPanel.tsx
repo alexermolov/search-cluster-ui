@@ -6,10 +6,45 @@ export interface RedisServerPanelProps {
   loadingServer: boolean;
 }
 
+interface Metric {
+  label: string;
+  value: string | number;
+}
+
+function buildMetrics(server: RedisServerInfo): Metric[] {
+  return [
+    {
+      label: "Mode",
+      value: `${server.mode}${server.role ? ` · ${server.role}` : ""}`,
+    },
+    { label: "Connected clients", value: server.connectedClients ?? "—" },
+    { label: "Blocked clients", value: server.blockedClients ?? "—" },
+    { label: "Used memory", value: serverLabel(server.usedMemory) },
+    { label: "Memory RSS", value: serverLabel(server.usedMemoryRss) },
+    { label: "Memory limit", value: serverLabel(server.maxmemory) },
+    { label: "Maxmemory policy", value: server.maxmemoryPolicy ?? "—" },
+    { label: "Uptime", value: formatUptime(server.uptimeSeconds) },
+    { label: "Ops/sec", value: server.instantaneousOpsPerSec ?? "—" },
+    {
+      label: "Total commands",
+      value: server.totalCommandsProcessed?.toLocaleString() ?? "—",
+    },
+    { label: "Expired keys", value: server.expiredKeys?.toLocaleString() ?? "—" },
+    { label: "Evicted keys", value: server.evictedKeys?.toLocaleString() ?? "—" },
+    { label: "Connected slaves", value: server.connectedSlaves ?? "—" },
+    { label: "Master link", value: server.masterLinkStatus ?? "—" },
+    { label: "CPU sys", value: server.usedCpuSys ?? "—" },
+    { label: "CPU user", value: server.usedCpuUser ?? "—" },
+    { label: "Total keys", value: server.totalKeys.toLocaleString() },
+  ];
+}
+
 export function RedisServerPanel({
   server,
   loadingServer,
 }: RedisServerPanelProps) {
+  const metrics = server ? buildMetrics(server) : [];
+
   return (
     <section className="redis-server">
       <div className="redis-section-heading">
@@ -21,79 +56,12 @@ export function RedisServerPanel({
       {server && (
         <>
           <div className="redis-metrics">
-            <article>
-              <span>Mode</span>
-              <strong>
-                {server.mode}
-                {server.role ? ` · ${server.role}` : ""}
-              </strong>
-            </article>
-            <article>
-              <span>Connected clients</span>
-              <strong>{server.connectedClients ?? "—"}</strong>
-            </article>
-            <article>
-              <span>Blocked clients</span>
-              <strong>{server.blockedClients ?? "—"}</strong>
-            </article>
-            <article>
-              <span>Used memory</span>
-              <strong>{serverLabel(server.usedMemory)}</strong>
-            </article>
-            <article>
-              <span>Memory RSS</span>
-              <strong>{serverLabel(server.usedMemoryRss)}</strong>
-            </article>
-            <article>
-              <span>Memory limit</span>
-              <strong>{serverLabel(server.maxmemory)}</strong>
-            </article>
-            <article>
-              <span>Maxmemory policy</span>
-              <strong>{server.maxmemoryPolicy ?? "—"}</strong>
-            </article>
-            <article>
-              <span>Uptime</span>
-              <strong>{formatUptime(server.uptimeSeconds)}</strong>
-            </article>
-            <article>
-              <span>Ops/sec</span>
-              <strong>{server.instantaneousOpsPerSec ?? "—"}</strong>
-            </article>
-            <article>
-              <span>Total commands</span>
-              <strong>
-                {server.totalCommandsProcessed?.toLocaleString() ?? "—"}
-              </strong>
-            </article>
-            <article>
-              <span>Expired keys</span>
-              <strong>{server.expiredKeys?.toLocaleString() ?? "—"}</strong>
-            </article>
-            <article>
-              <span>Evicted keys</span>
-              <strong>{server.evictedKeys?.toLocaleString() ?? "—"}</strong>
-            </article>
-            <article>
-              <span>Connected slaves</span>
-              <strong>{server.connectedSlaves ?? "—"}</strong>
-            </article>
-            <article>
-              <span>Master link</span>
-              <strong>{server.masterLinkStatus ?? "—"}</strong>
-            </article>
-            <article>
-              <span>CPU sys</span>
-              <strong>{server.usedCpuSys ?? "—"}</strong>
-            </article>
-            <article>
-              <span>CPU user</span>
-              <strong>{server.usedCpuUser ?? "—"}</strong>
-            </article>
-            <article>
-              <span>Total keys</span>
-              <strong>{server.totalKeys.toLocaleString()}</strong>
-            </article>
+            {metrics.map((metric) => (
+              <article key={metric.label}>
+                <span>{metric.label}</span>
+                <strong>{metric.value}</strong>
+              </article>
+            ))}
           </div>
           <div className="redis-section-heading redis-db-heading">
             <h2>Databases</h2>
