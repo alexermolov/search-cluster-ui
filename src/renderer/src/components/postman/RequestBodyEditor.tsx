@@ -4,9 +4,10 @@ import type {
   HttpRequestDef,
   PostmanVariableScope,
 } from "../../../../shared/postman";
+import { addToast } from "../../toasts";
 import { JsonEditor } from "../JsonEditor";
 import { KeyValueEditor } from "./KeyValueEditor";
-import { defaultBodyFor } from "./requestEditorHelpers";
+import { convertBodyFor } from "./requestEditorHelpers";
 
 interface Props {
   request: HttpRequestDef;
@@ -37,14 +38,18 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
         <select
           className="input postman-body-mode"
           value={bodyMode}
-          onChange={(event) =>
-            onChange({
-              body: defaultBodyFor(
-                event.target.value as HttpBody["mode"],
-                request.body,
-              ),
-            })
-          }
+          onChange={(event) => {
+            const conversion = convertBodyFor(
+              event.target.value as HttpBody["mode"],
+              body,
+            );
+            if (!conversion.ok) {
+              // Keep the current body untouched instead of clearing it.
+              addToast(conversion.reason, "error");
+              return;
+            }
+            onChange({ body: conversion.body });
+          }}
         >
           <option value="none">none</option>
           <option value="raw">raw</option>

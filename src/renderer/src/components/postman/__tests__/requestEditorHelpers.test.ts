@@ -1,0 +1,211 @@
+import { describe, expect, it } from "vitest";
+import type { HttpBody } from "../../../../../shared/postman";
+import { makeKeyValue } from "../../../../../shared/postman";
+import { convertBodyFor } from "../requestEditorHelpers";
+
+function rawBody(content: string): HttpBody {
+  return { mode: "raw", content, language: "json" };
+}
+
+describe("convertBodyFor", () => {
+  it("converts a raw GraphQL payload into a GraphQL body", () => {
+    const result = convertBodyFor(
+      "graphql",
+      rawBody(
+        JSON.stringify({
+          query: "query { a }",
+          variables: { first: 10 },
+        }),
+      ),
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      body: {
+        mode: "graphql",
+        query: "query { a }",
+        variables: JSON.stringify({ first: 10 }, null, 2),
+      },
+    });
+  });
+
+  it("preserves bare variable placeholders when converting raw to GraphQL", () => {
+    // This is the shape users commonly paste: placeholders make the raw body
+    // invalid JSON, but the conversion must still keep every value.
+    const content = `{
+  "query": "query($filter: ProductSpecificationFilterInput) { x }",
+  "variables": {
+    "filter": { "id": { "in": {{categoryIdsJson}} } },
+    "first": {{pageSize}},
+    "after": {{afterJson}}
+  }
+}`;
+
+    const result = convertBodyFor("graphql", rawBody(content));
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.body.mode !== "graphql") return;
+
+    expect(result.body.query).toBe(
+      "query($filter: ProductSpecificationFilterInput) { x }",
+    );
+    expect(result.body.variables).toContain('"in": {{categoryIdsJson}}');
+    expect(result.body.variables).toContain('"first": {{pageSize}}');
+    expect(result.body.variables).toContain('"after": {{afterJson}}');
+  });
+
+  it("keeps placeholders that sit inside a string", () => {
+    const result = convertBodyFor(
+      "graphql",
+      rawBody(JSON.stringify({ query: "query { a }", variables: "{{vars}}" })),
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      body: { mode: "graphql", query: "query { a }", variables: "{{vars}}" },
+    });
+  });
+
+  it("refuses to convert a raw body that is not valid JSON", () => {
+    expect(convertBodyFor("graphql", rawBody("query { a }"))).toEqual({
+      ok: false,
+      reason: "The raw body is not valid JSON.",
+    });
+  });
+
+  it("refuses to convert a raw body without a query field", () => {
+    expect(
+      convertBodyFor("graphql", rawBody(JSON.stringify({ variables: {} }))),
+    ).toEqual({
+      ok: false,
+      reason: 'The raw body has no string "query" field.',
+    });
+  });
+
+  it("converts raw JSON into form fields", () => {
+    const result = convertBodyFor(
+      "urlencoded",
+      rawBody(JSON.stringify({ name: "Ada", active: true, tags: ["x"] })),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.body.mode !== "urlencoded") return;
+    expect(result.body.items.map(({ key, value }) => [key, value])).toEqual([
+      ["name", "Ada"],
+      ["active", "true"],
+      ["tags", '["x"]'],
+    ]);
+  });
+
+  it("converts a GraphQL body back to raw JSON", () => {
+    const result = convertBodyFor("raw", {
+      mode: "graphql",
+      query: "query { a }",
+      variables: '{"first": 10}',
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      body: {
+        mode: "raw",
+        content: JSON.stringify(
+          { query: "query { a }", variables: { first: 10 } },
+          null,
+          2,
+        ),
+        language: "json",
+      },
+    });
+  });
+
+  it("preserves placeholders when converting GraphQL back to raw", () => {
+    const result = convertBodyFor("raw", {
+      mode: "graphql",
+      query: "query { a }",
+      variables: '{"in": {{ids}}, "token": "{{token}}"}',
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.body.mode !== "raw") return;
+    expect(result.body.content).toContain('"in": {{ids}}');
+    expect(result.body.content).toContain('"token": "{{token}}"');
+  });
+
+  it("refuses to convert a GraphQL body whose variables are not JSON", () => {
+    expect(
+      convertBodyFor("raw", {
+        mode: "graphql",
+        query: "query { a }",
+        variables: "{oops",
+      }),
+    ).toEqual({
+      ok: false,
+      reason: "The GraphQL variables are not valid JSON.",
+    });
+  });
+
+  it("converts form fields into raw JSON", () => {
+    const result = convertBodyFor("raw", {
+      mode: "formdata",
+      items: [makeKeyValue("name", "Ada")],
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      body: {
+        mode: "raw",
+        content: JSON.stringify({ name: "Ada" }, null, 2),
+        language: "json",
+      },
+    });
+  });
+
+  it("refuses to convert form fields with duplicate keys", () => {
+    expect(
+      convertBodyFor("raw", {
+        mode: "formdata",
+        items: [makeKeyValue("name", "Ada"), makeKeyValue("name", "Grace")],
+      }),
+    ).toEqual({
+      ok: false,
+      reason: 'The form has duplicate "name" fields.',
+    });
+  });
+
+  it("switches between form modes without losing fields", () => {
+    const result = convertBodyFor("urlencoded", {
+      mode: "formdata",
+      items: [makeKeyValue("name", "Ada")],
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.body.mode !== "urlencoded") return;
+    expect(result.body.items).toHaveLength(1);
+    expect(result.body.items[0]).toMatchObject({ key: "name", value: "Ada" });
+  });
+
+  it("refuses conversions that have no meaningful mapping", () => {
+    expect(
+      convertBodyFor("graphql", {
+        mode: "formdata",
+        items: [makeKeyValue("name", "Ada")],
+      }),
+    ).toEqual({
+      ok: false,
+      reason: "A form-data body cannot be converted to GraphQL.",
+    });
+  });
+
+  it("clears the body explicitly when switching to none", () => {
+    expect(convertBodyFor("none", rawBody('{"a":1}'))).toEqual({
+      ok: true,
+      body: { mode: "none" },
+    });
+  });
+
+  it("starts empty when switching away from none", () => {
+    expect(convertBodyFor("raw", { mode: "none" })).toEqual({
+      ok: true,
+      body: { mode: "raw", content: "", language: "json" },
+    });
+  });
+});
