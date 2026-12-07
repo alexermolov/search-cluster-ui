@@ -19,6 +19,7 @@ interface PersistedConnection {
   name: string
   brokers: string
   timeoutMs: number
+  consumerGroupPrefix?: string
   createdAt: number
   updatedAt: number
   secrets: SecretsBox
@@ -50,7 +51,17 @@ export class KafkaConnectionStore {
     return this.read().connections.map((connection) => {
       const { auth, tls } = this.decrypt(connection.secrets)
       const { id, name, brokers, timeoutMs, createdAt, updatedAt } = connection
-      return { id, name, brokers, timeoutMs, createdAt, updatedAt, auth, tls }
+      return {
+        id,
+        name,
+        brokers,
+        timeoutMs,
+        consumerGroupPrefix: connection.consumerGroupPrefix ?? '',
+        createdAt,
+        updatedAt,
+        auth,
+        tls,
+      }
     })
   }
 
@@ -73,6 +84,7 @@ export class KafkaConnectionStore {
       name: input.name.trim(),
       brokers: input.brokers.trim(),
       timeoutMs: input.timeoutMs,
+      consumerGroupPrefix: input.consumerGroupPrefix?.trim() ?? '',
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
       secrets: this.encrypt({ auth: input.auth, tls: input.tls }),
@@ -87,6 +99,7 @@ export class KafkaConnectionStore {
       name: connection.name,
       brokers: connection.brokers,
       timeoutMs: connection.timeoutMs,
+      consumerGroupPrefix: connection.consumerGroupPrefix ?? '',
       createdAt: connection.createdAt,
       updatedAt: connection.updatedAt,
       auth: input.auth,

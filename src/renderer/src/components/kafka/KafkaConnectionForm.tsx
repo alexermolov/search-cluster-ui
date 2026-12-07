@@ -24,6 +24,7 @@ const NEW_CONNECTION: KafkaConnectionInput = {
   auth: null,
   tls: EMPTY_TLS,
   timeoutMs: 10_000,
+  consumerGroupPrefix: "",
 };
 
 function makeAuth(
@@ -54,6 +55,7 @@ export function KafkaConnectionForm({
           auth: connection.auth ? { ...connection.auth } : null,
           tls: { ...connection.tls },
           timeoutMs: connection.timeoutMs,
+          consumerGroupPrefix: connection.consumerGroupPrefix ?? "",
         }
       : { ...NEW_CONNECTION, tls: { ...EMPTY_TLS } },
   );
@@ -203,6 +205,29 @@ export function KafkaConnectionForm({
             </label>
           </div>
         )}
+
+        <div className="field-row">
+          <label className="field">
+            <span>Consumer group prefix</span>
+            <input
+              className="input mono"
+              value={draft.consumerGroupPrefix ?? ""}
+              onChange={(event) =>
+                setDraft({
+                  ...draft,
+                  consumerGroupPrefix: event.target.value,
+                })
+              }
+              placeholder="prefix-"
+            />
+            <small className="field-hint">
+              Optional. Reads use temporary consumer groups with this prefix,
+              e.g. <code>prefix-…</code>. Set it when the cluster only allows
+              consuming through group names matching an ACL, such as{" "}
+              <code>prefix*</code>.
+            </small>
+          </label>
+        </div>
 
         <label className="field checkbox">
           <input
