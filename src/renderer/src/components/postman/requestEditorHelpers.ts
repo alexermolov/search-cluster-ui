@@ -143,6 +143,26 @@ function parseProtectedJson(
   }
 }
 
+/**
+ * True when `text` parses as JSON after `{{variable}}` placeholders are
+ * treated as inert values. Variables like `"first": {{pageSize}}` are a
+ * template, not malformed JSON, so they must not be reported as an error.
+ */
+export function isValidTemplateJson(text: string): boolean {
+  return parseProtectedJson(text) !== null;
+}
+
+/**
+ * Pretty-print JSON that may contain `{{variable}}` placeholders while keeping
+ * the placeholders intact. Returns `null` when the text is not valid JSON once
+ * placeholders are treated as values.
+ */
+export function formatTemplateJson(text: string): string | null {
+  const parsed = parseProtectedJson(text);
+  if (parsed === null) return null;
+  return parsed.restore(JSON.stringify(parsed.value, null, 2));
+}
+
 function rawToGraphql(content: string): BodyConversion {
   if (content.trim() === "") {
     return { ok: true, body: emptyBodyFor("graphql") };

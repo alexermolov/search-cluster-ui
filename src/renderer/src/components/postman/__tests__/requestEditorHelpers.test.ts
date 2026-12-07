@@ -1,11 +1,53 @@
 import { describe, expect, it } from "vitest";
 import type { HttpBody } from "../../../../../shared/postman";
 import { makeKeyValue } from "../../../../../shared/postman";
-import { convertBodyFor } from "../requestEditorHelpers";
+import { convertBodyFor, formatTemplateJson, isValidTemplateJson } from "../requestEditorHelpers";
 
 function rawBody(content: string): HttpBody {
   return { mode: "raw", content, language: "json" };
 }
+
+describe("isValidTemplateJson", () => {
+  it("accepts template variables used as bare JSON values", () => {
+    const variables = `{
+  "filter": {
+    "category": {
+      "id": {
+        "in": {{categoryIdsJson}}
+      }
+    }
+  },
+  "first": {{pageSize}},
+  "after": null
+}`;
+
+    expect(isValidTemplateJson(variables)).toBe(true);
+  });
+
+  it("accepts placeholders that sit inside a string", () => {
+    expect(isValidTemplateJson('{"token": "{{token}}"}')).toBe(true);
+  });
+
+  it("rejects JSON that is genuinely malformed", () => {
+    expect(isValidTemplateJson('{"first": {{pageSize}}')).toBe(false);
+    expect(isValidTemplateJson("{oops")).toBe(false);
+    expect(isValidTemplateJson("not json")).toBe(false);
+  });
+});
+
+describe("formatTemplateJson", () => {
+  it("formats templated JSON and keeps every placeholder", () => {
+    const formatted = formatTemplateJson('{"in":{{ids}},"token":"{{token}}"}');
+
+    expect(formatted).not.toBeNull();
+    expect(formatted).toContain('"in": {{ids}}');
+    expect(formatted).toContain('"token": "{{token}}"');
+  });
+
+  it("returns null when the JSON cannot be parsed", () => {
+    expect(formatTemplateJson("{oops")).toBeNull();
+  });
+});
 
 describe("convertBodyFor", () => {
   it("converts a raw GraphQL payload into a GraphQL body", () => {

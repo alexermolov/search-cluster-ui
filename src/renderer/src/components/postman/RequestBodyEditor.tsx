@@ -7,7 +7,11 @@ import type {
 import { addToast } from "../../toasts";
 import { JsonEditor } from "../JsonEditor";
 import { KeyValueEditor } from "./KeyValueEditor";
-import { convertBodyFor } from "./requestEditorHelpers";
+import {
+  convertBodyFor,
+  formatTemplateJson,
+  isValidTemplateJson,
+} from "./requestEditorHelpers";
 
 interface Props {
   request: HttpRequestDef;
@@ -21,15 +25,10 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
   const body = request.body;
   const bodyMode = body.mode;
   const graphqlVariablesError =
-    body.mode === "graphql" && body.variables.trim() !== ""
-      ? (() => {
-          try {
-            JSON.parse(body.variables);
-            return null;
-          } catch {
-            return "Invalid JSON";
-          }
-        })()
+    body.mode === "graphql" &&
+    body.variables.trim() !== "" &&
+    !isValidTemplateJson(body.variables)
+      ? "Invalid JSON"
       : null;
 
   return (
@@ -81,17 +80,11 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
               type="button"
               className="btn btn-sm"
               onClick={() => {
-                try {
-                  const formatted = JSON.stringify(
-                    JSON.parse(body.content),
-                    null,
-                    2,
-                  );
+                const formatted = formatTemplateJson(body.content);
+                if (formatted !== null) {
                   onChange({
                     body: { ...body, content: formatted },
                   });
-                } catch {
-                  // Not JSON — leave the body untouched.
                 }
               }}
             >
@@ -105,17 +98,11 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
             className="btn btn-sm"
             title="Format GraphQL variables as JSON"
             onClick={() => {
-              try {
-                const formatted = JSON.stringify(
-                  JSON.parse(body.variables),
-                  null,
-                  2,
-                );
+              const formatted = formatTemplateJson(body.variables);
+              if (formatted !== null) {
                 onChange({
                   body: { ...body, mode: "graphql", variables: formatted },
                 });
-              } catch {
-                // Not valid JSON — leave the variables untouched.
               }
             }}
           >
