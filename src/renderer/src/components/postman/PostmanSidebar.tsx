@@ -8,6 +8,7 @@ export interface PostmanSidebarProps {
   activeCollectionId: string | null;
   selectedRequestId: string | null;
   expanded: Set<string>;
+  collapsedCollections: Set<string>;
   onClose: () => void;
   onOpenVariables: () => void;
   onOpenEnvironments: () => void;
@@ -16,8 +17,8 @@ export interface PostmanSidebarProps {
   onNewRequest: () => void;
   onNewCollection: () => void;
   onImportCollections: () => void;
-  onSelectCollection: (collectionId: string) => void;
   onSelectRequest: (collectionId: string, requestId: string) => void;
+  onToggleCollection: (collectionId: string) => void;
   onToggleFolder: (folderId: string) => void;
   onAddRequest: (collectionId: string, parentId: string | null) => void;
   onAddFolder: (collectionId: string, parentId: string | null) => void;
@@ -45,6 +46,7 @@ export function PostmanSidebar({
   activeCollectionId,
   selectedRequestId,
   expanded,
+  collapsedCollections,
   onClose,
   onOpenVariables,
   onOpenEnvironments,
@@ -53,8 +55,8 @@ export function PostmanSidebar({
   onNewRequest,
   onNewCollection,
   onImportCollections,
-  onSelectCollection,
   onSelectRequest,
+  onToggleCollection,
   onToggleFolder,
   onAddRequest,
   onAddFolder,
@@ -150,8 +152,9 @@ export function PostmanSidebar({
             activeCollectionId={activeCollectionId}
             selectedRequestId={selectedRequestId}
             expanded={expanded}
-            onSelectCollection={onSelectCollection}
+            collapsedCollections={collapsedCollections}
             onSelectRequest={onSelectRequest}
+            onToggleCollection={onToggleCollection}
             onToggleFolder={onToggleFolder}
             onAddRequest={onAddRequest}
             onAddFolder={onAddFolder}

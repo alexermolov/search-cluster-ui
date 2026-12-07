@@ -57,13 +57,16 @@ export function CollectionTree({ collections, ...handlers }: Props) {
             : collection.items.filter((item) =>
                 containsMatchingNode(item, normalizedQuery),
               );
+        const collapsed = handlers.collapsedCollections.has(collection.id);
+        // Keep matches visible while searching, even if the collection is collapsed.
+        const shownOpen = !collapsed || normalizedQuery.length > 0;
         return (
         <div className="postman-collection" key={collection.id}>
           <div
             className={`postman-tree-row postman-collection-row${
               collection.id === handlers.activeCollectionId ? " active" : ""
             }`}
-            onClick={() => handlers.onSelectCollection(collection.id)}
+            onClick={() => handlers.onToggleCollection(collection.id)}
             onDragOver={(event) => event.preventDefault()}
             onDrop={(event) => {
               handleDrop(
@@ -75,8 +78,12 @@ export function CollectionTree({ collections, ...handlers }: Props) {
                 handlers.onMoveNode,
               );
               setDraggedNodeId(null);
+              if (collapsed) handlers.onToggleCollection(collection.id);
             }}
           >
+            <span className="postman-tree-caret" aria-hidden="true">
+              {shownOpen ? "▾" : "▸"}
+            </span>
             <span className="postman-collection-mark" aria-hidden="true">
               ▣
             </span>
@@ -126,37 +133,39 @@ export function CollectionTree({ collections, ...handlers }: Props) {
               </ActionButton>
             </span>
           </div>
-          <div className="postman-collection-items">
-            {collection.items.length === 0 && (
-              <div className="postman-tree-empty" style={{ paddingLeft: 22 }}>
-                Empty collection
-              </div>
-            )}
-            {visibleItems.map((node) => (
-              <CollectionTreeNode
-                key={node.id}
-                collectionId={collection.id}
-                node={node}
-                parentId={null}
-                index={collection.items.indexOf(node)}
-                depth={0}
-                selectedRequestId={handlers.selectedRequestId}
-                expanded={handlers.expanded}
-                onSelectRequest={handlers.onSelectRequest}
-                onToggleFolder={handlers.onToggleFolder}
-                onEditFolder={handlers.onEditFolder}
-                onAddRequest={handlers.onAddRequest}
-                onAddFolder={handlers.onAddFolder}
-                onRenameNode={handlers.onRenameNode}
-                onDuplicateNode={handlers.onDuplicateNode}
-                onMoveNode={handlers.onMoveNode}
-                onDeleteNode={handlers.onDeleteNode}
-                query={nameMatches ? "" : query}
-                draggedNodeId={draggedNodeId}
-                setDraggedNodeId={setDraggedNodeId}
-              />
-            ))}
-          </div>
+          {shownOpen && (
+            <div className="postman-collection-items">
+              {collection.items.length === 0 && (
+                <div className="postman-tree-empty" style={{ paddingLeft: 22 }}>
+                  Empty collection
+                </div>
+              )}
+              {visibleItems.map((node) => (
+                <CollectionTreeNode
+                  key={node.id}
+                  collectionId={collection.id}
+                  node={node}
+                  parentId={null}
+                  index={collection.items.indexOf(node)}
+                  depth={0}
+                  selectedRequestId={handlers.selectedRequestId}
+                  expanded={handlers.expanded}
+                  onSelectRequest={handlers.onSelectRequest}
+                  onToggleFolder={handlers.onToggleFolder}
+                  onEditFolder={handlers.onEditFolder}
+                  onAddRequest={handlers.onAddRequest}
+                  onAddFolder={handlers.onAddFolder}
+                  onRenameNode={handlers.onRenameNode}
+                  onDuplicateNode={handlers.onDuplicateNode}
+                  onMoveNode={handlers.onMoveNode}
+                  onDeleteNode={handlers.onDeleteNode}
+                  query={nameMatches ? "" : query}
+                  draggedNodeId={draggedNodeId}
+                  setDraggedNodeId={setDraggedNodeId}
+                />
+              ))}
+            </div>
+          )}
         </div>
         );
       })}

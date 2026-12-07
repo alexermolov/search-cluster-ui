@@ -53,11 +53,13 @@ import {
   loadEnvironments,
   loadHistory,
   loadLayout,
+  loadTreeState,
   removeHistoryEntry,
   saveActiveEnvironmentId,
   saveCookies,
   saveEnvironments,
   saveLayout,
+  saveTreeState,
   type PostmanCookie,
   type PostmanEnvironment,
   type PostmanHistoryEntry,
@@ -89,7 +91,14 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     null,
   );
   const [selected, setSelected] = useState<PendingRequestRef | null>(null);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [initialTreeState] = useState(loadTreeState);
+  const [expanded, setExpanded] = useState<Set<string>>(
+    () => new Set(initialTreeState.expandedFolders ?? []),
+  );
+  const [collapsedCollections, setCollapsedCollections] = useState<Set<string>>(
+    () => new Set(initialTreeState.collapsedCollections ?? []),
+  );
+  const [treeReady, setTreeReady] = useState(false);
   const [response, setResponse] = useState<HttpResponseData | null>(null);
   const [sentRequest, setSentRequest] = useState<HttpRequestDef | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -292,29 +301,54 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         if (cancelled) return;
         collectionsRef.current = list;
         setCollections(list);
-        setExpanded((previous) => {
-          const next = new Set(previous);
-          for (const id of allFolderIds(list)) next.add(id);
-          return next;
-        });
 
         const last = readLastSelection();
         const restored = last
           ? findRequestInCollections(list, last.requestId)
           : null;
+        let targetCollectionId: string | null = null;
+        let targetRequestId: string | null = null;
         if (restored) {
+          targetCollectionId = restored.collection.id;
+          targetRequestId = restored.item.id;
           setActiveCollectionId(restored.collection.id);
           setSelected({
             collectionId: restored.collection.id,
             requestId: restored.item.id,
           });
         } else if (list.length > 0) {
+          targetCollectionId = list[0].id;
           setActiveCollectionId(list[0].id);
           const first = flattenRequests(list[0].items)[0];
           if (first) {
+            targetRequestId = first.id;
             setSelected({ collectionId: list[0].id, requestId: first.id });
           }
         }
+
+        // First launch without saved tree state: reveal only the selection and
+        // collapse the other collections so the sidebar stays compact.
+        const hasSavedTreeState =
+          initialTreeState.expandedFolders !== undefined ||
+          initialTreeState.collapsedCollections !== undefined;
+        if (!hasSavedTreeState) {
+          const target =
+            list.find((collection) => collection.id === targetCollectionId) ??
+            null;
+          const folderPath =
+            target && targetRequestId
+              ? findParentFolders(target.items, targetRequestId) ?? []
+              : [];
+          setExpanded(new Set(folderPath.map((folder) => folder.id)));
+          setCollapsedCollections(
+            new Set(
+              list
+                .filter((collection) => collection.id !== targetCollectionId)
+                .map((collection) => collection.id),
+            ),
+          );
+        }
+        setTreeReady(true);
       } catch (error) {
         addToast(
           `Failed to load Postman collections: ${errorMessage(error)}`,
@@ -372,6 +406,16 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
+  // Remember which folders/collections were open so the sidebar restores the
+  // same position the next time the workspace is opened.
+  useEffect(() => {
+    if (!treeReady) return;
+    saveTreeState({
+      expandedFolders: [...expanded],
+      collapsedCollections: [...collapsedCollections],
+    });
+  }, [treeReady, expanded, collapsedCollections]);
+
   /**************************************************************************
    * Selection helpers
    **************************************************************************/
@@ -399,6 +443,27 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
 
   function selectRequest(collectionId: string, requestId: string): void {
     cancelSend();
+    // Keep the newly selected request visible in the tree.
+    const collection = collectionsRef.current.find(
+      (candidate) => candidate.id === collectionId,
+    );
+    if (collection) {
+      const folderPath = findParentFolders(collection.items, requestId) ?? [];
+      if (folderPath.length > 0) {
+        setExpanded((previous) => {
+          let changed = false;
+          const next = new Set(previous);
+          for (const folder of folderPath) {
+            if (!next.has(folder.id)) {
+              next.add(folder.id);
+              changed = true;
+            }
+          }
+          return changed ? next : previous;
+        });
+      }
+    }
+    expandCollection(collectionId);
     setActiveCollectionId(collectionId);
     setSelected({ collectionId, requestId });
     setResponse(null);
@@ -410,20 +475,22 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     writeLastSelection({ collectionId, requestId });
   }
 
-  function selectCollection(collectionId: string): void {
-    setActiveCollectionId(collectionId);
-    const collection = collectionsRef.current.find(
-      (candidate) => candidate.id === collectionId,
-    );
-    const stillValid =
-      selected !== null &&
-      selected.collectionId === collectionId &&
-      collection !== undefined &&
-      findRequestItem(collection.items, selected.requestId) !== null;
-    if (stillValid) return;
-    const first = collection ? flattenRequests(collection.items)[0] : null;
-    if (first) selectRequest(collectionId, first.id);
-    else clearSelection();
+  function toggleCollection(collectionId: string): void {
+    setCollapsedCollections((previous) => {
+      const next = new Set(previous);
+      if (next.has(collectionId)) next.delete(collectionId);
+      else next.add(collectionId);
+      return next;
+    });
+  }
+
+  function expandCollection(collectionId: string): void {
+    setCollapsedCollections((previous) => {
+      if (!previous.has(collectionId)) return previous;
+      const next = new Set(previous);
+      next.delete(collectionId);
+      return next;
+    });
   }
 
   function toggleFolder(folderId: string): void {
@@ -515,6 +582,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
       if (parentId !== null) next.add(parentId);
       return next;
     });
+    expandCollection(collectionId);
   }
 
   function newRequest(): void {
@@ -609,6 +677,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
       items: duplicated.nodes,
       updatedAt: Date.now(),
     });
+    expandCollection(collectionId);
     if (duplicated.duplicate.kind === "folder") {
       const ids: string[] = [];
       collectFolderIds([duplicated.duplicate], ids);
@@ -671,6 +740,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     if (parentId !== null) {
       setExpanded((previous) => new Set(previous).add(parentId));
     }
+    expandCollection(targetCollectionId);
   }
 
   function promptRenameNode(collectionId: string, nodeId: string): void {
@@ -1022,6 +1092,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
           activeCollectionId={activeCollectionId}
           selectedRequestId={selected?.requestId ?? null}
           expanded={expanded}
+          collapsedCollections={collapsedCollections}
           onClose={onClose}
           onOpenVariables={() => setVariablesOpen(true)}
           onOpenEnvironments={() => setEnvironmentsOpen(true)}
@@ -1030,8 +1101,8 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
           onNewRequest={newRequest}
           onNewCollection={newCollection}
           onImportCollections={() => void importCollections()}
-          onSelectCollection={selectCollection}
           onSelectRequest={selectRequest}
+          onToggleCollection={toggleCollection}
           onToggleFolder={toggleFolder}
           onAddRequest={addRequest}
           onAddFolder={addFolder}

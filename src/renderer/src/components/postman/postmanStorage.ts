@@ -36,6 +36,7 @@ const ACTIVE_ENVIRONMENT_KEY = "postman.activeEnvironment";
 const COOKIES_KEY = "postman.cookies";
 const HISTORY_KEY = "postman.history";
 const LAYOUT_KEY = "postman.layout";
+const TREE_STATE_KEY = "postman.treeState";
 const MAX_HISTORY = 100;
 
 export interface PostmanLayout {
@@ -176,4 +177,30 @@ export function loadLayout(): PostmanLayout {
 
 export function saveLayout(layout: PostmanLayout): void {
   writeJson(LAYOUT_KEY, layout);
+}
+
+export interface PostmanTreeState {
+  /** Folder ids that were expanded the last time the workspace was open. */
+  expandedFolders?: string[];
+  /** Collection ids that were collapsed the last time the workspace was open. */
+  collapsedCollections?: string[];
+}
+
+function stringArray(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((item): item is string => typeof item === "string");
+}
+
+export function loadTreeState(): PostmanTreeState {
+  const value = readJson<unknown>(TREE_STATE_KEY, null);
+  if (value === null || typeof value !== "object") return {};
+  const raw = value as Record<string, unknown>;
+  return {
+    expandedFolders: stringArray(raw.expandedFolders),
+    collapsedCollections: stringArray(raw.collapsedCollections),
+  };
+}
+
+export function saveTreeState(state: PostmanTreeState): void {
+  writeJson(TREE_STATE_KEY, state);
 }
