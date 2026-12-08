@@ -2,13 +2,18 @@ import type {
   HttpRequestDef,
   HttpResponseData,
 } from "../../../../shared/postman";
-import { buildRequestBody } from "../../../../shared/postman";
+import {
+  buildRequestBody,
+  resolveHeaders,
+  resolvedUrl,
+} from "../../../../shared/postman";
 
 export type ResponseTab =
   | "body"
   | "headers"
   | "cookies"
   | "request"
+  | "raw"
   | "tests"
   | "timing"
   | "console";
@@ -59,6 +64,47 @@ export function requestBodyView(request: HttpRequestDef): RequestBodyView {
           : "(unable to render request body)",
     };
   }
+}
+
+function requestBodyText(body: RequestBodyView): string {
+  if (body.kind === "none") return "";
+  if (body.kind === "text") return body.text;
+  return body.fields.map((field) => `${field.key}: ${field.value}`).join("\n");
+}
+
+/** Request as a raw HTTP/1.1 text message. */
+export function rawHttpRequest(request: HttpRequestDef): string {
+  const url = resolvedUrl(request);
+  const headers = resolveHeaders(request);
+
+  let target = url;
+  let host = "";
+  try {
+    const parsed = new URL(url);
+    host = parsed.host;
+    target = `${parsed.pathname}${parsed.search}`;
+  } catch {
+    // Keep the full value when the URL cannot be parsed.
+  }
+
+  const lines = [`${(request.method || "GET").toUpperCase()} ${target} HTTP/1.1`];
+  if (host && !headers.some(([key]) => key.toLowerCase() === "host")) {
+    lines.push(`Host: ${host}`);
+  }
+  for (const [key, value] of headers) lines.push(`${key}: ${value}`);
+
+  const body = requestBodyText(requestBodyView(request));
+  return body === "" ? lines.join("\n") : `${lines.join("\n")}\n\n${body}`;
+}
+
+/** Response as a raw HTTP/1.1 text message. */
+export function rawHttpResponse(response: HttpResponseData): string {
+  const lines = [`HTTP/1.1 ${response.status} ${response.statusText}`.trimEnd()];
+  for (const header of response.headers) {
+    lines.push(`${header.key}: ${header.value}`);
+  }
+  const body = response.binary ? (response.bodyBase64 ?? "") : response.body;
+  return body === "" ? lines.join("\n") : `${lines.join("\n")}\n\n${body}`;
 }
 
 export function responseExtension(response: HttpResponseData): string {

@@ -8,6 +8,7 @@ import { addToast } from "../../toasts";
 import { formatBytes } from "../ui";
 import type { ScriptTestResult } from "./requestScripts";
 import { ResponseBodyTab } from "./ResponseBodyTab";
+import { ResponseRawTab } from "./ResponseRawTab";
 import { ResponseRequestTab } from "./ResponseRequestTab";
 import { ResponseTestsTab } from "./ResponseTestsTab";
 import { ResponseTimingTab } from "./ResponseTimingTab";
@@ -188,6 +189,13 @@ export function ResponsePanel({
           </button>
           <button
             type="button"
+            className={`postman-editor-tab${activeTab === "raw" ? " active" : ""}`}
+            onClick={() => setTab("raw")}
+          >
+            Raw
+          </button>
+          <button
+            type="button"
             className={`postman-editor-tab${activeTab === "tests" ? " active" : ""}${failedTests > 0 ? " postman-tab-has-failures" : ""}`}
             onClick={() => setTab("tests")}
           >
@@ -274,6 +282,10 @@ export function ResponsePanel({
 
       {response && activeTab === "request" && (
         <ResponseRequestTab request={request} />
+      )}
+
+      {response && activeTab === "raw" && (
+        <ResponseRawTab request={request} response={response} />
       )}
 
       {response && activeTab === "tests" && <ResponseTestsTab tests={tests} />}

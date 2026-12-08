@@ -5165,6 +5165,26 @@ button.dropdown-item {
     gap: 10px;
 }
 
+.postman-raw-tab {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.postman-raw-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.postman-raw-head h4 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--text-dim);
+}
+
 .postman-response-image {
     max-width: 100%;
     border: 1px solid var(--border-soft);
