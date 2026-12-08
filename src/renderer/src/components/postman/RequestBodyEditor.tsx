@@ -7,6 +7,7 @@ import type {
 import { addToast } from "../../toasts";
 import { JsonEditor } from "../JsonEditor";
 import { KeyValueEditor } from "./KeyValueEditor";
+import { formatGraphqlQuery } from "./graphqlFormat";
 import {
   convertBodyFor,
   formatTemplateJson,
@@ -96,13 +97,27 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
           <button
             type="button"
             className="btn btn-sm"
-            title="Format GraphQL variables as JSON"
+            title="Format the GraphQL query and variables"
             onClick={() => {
-              const formatted = formatTemplateJson(body.variables);
-              if (formatted !== null) {
-                onChange({
-                  body: { ...body, mode: "graphql", variables: formatted },
-                });
+              const patch: { query?: string; variables?: string } = {};
+              if (body.query.trim() !== "") {
+                const query = formatGraphqlQuery(body.query);
+                if (query === null) {
+                  addToast("The GraphQL query could not be formatted.", "error");
+                } else {
+                  patch.query = query;
+                }
+              }
+              if (body.variables.trim() !== "") {
+                const variables = formatTemplateJson(body.variables);
+                if (variables === null) {
+                  addToast("The GraphQL variables are not valid JSON.", "error");
+                } else {
+                  patch.variables = variables;
+                }
+              }
+              if (patch.query !== undefined || patch.variables !== undefined) {
+                onChange({ body: { ...body, mode: "graphql", ...patch } });
               }
             }}
           >
