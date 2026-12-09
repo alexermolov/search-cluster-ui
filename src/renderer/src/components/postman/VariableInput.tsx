@@ -52,7 +52,7 @@ interface HoverTip {
  * Grace period before a hover tooltip closes. The popup is interactive, so the
  * pointer needs time to travel from the input onto the Edit button.
  */
-const HOVER_DISMISS_DELAY_MS = 220;
+const HOVER_DISMISS_DELAY_MS = 450;
 
 let measureCanvas: HTMLCanvasElement | null = null;
 
@@ -141,6 +141,7 @@ export function VariableInput(props: Props) {
   const [element, setElement] = useState<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const [menu, setMenu] = useState<SuggestionMenu | null>(null);
   const [hover, setHover] = useState<HoverTip | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
   const { value, onChange, variables, onEditVariable } = props;
 
   // The tooltip is interactive, so leaving the input must not dismiss it
@@ -162,6 +163,11 @@ export function VariableInput(props: Props) {
   }
 
   useEffect(() => cancelDismiss, []);
+
+  function isMovingToTooltip(event: ReactMouseEvent<HTMLInputElement | HTMLTextAreaElement>): boolean {
+    const related = event.relatedTarget as Node | null;
+    return related !== null && tooltipRef.current !== null && tooltipRef.current.contains(related);
+  }
 
   function handleChange(event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void {
     const input = event.target;
@@ -224,7 +230,7 @@ export function VariableInput(props: Props) {
     setHover({
       start: token.start,
       left: anchor.x,
-      top: anchor.y + 4,
+      top: anchor.y + 2,
       tip: { name: token.name, value: preview.value, dynamic: preview.dynamic },
     });
   }
@@ -256,7 +262,9 @@ export function VariableInput(props: Props) {
     onBlur: props.onBlur,
     onKeyDown: props.onKeyDown,
     onMouseMove: handleMouseMove,
-    onMouseLeave: scheduleDismiss,
+    onMouseOut: (event: ReactMouseEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (!isMovingToTooltip(event)) scheduleDismiss();
+    },
     ref: setElement,
   };
 
@@ -277,6 +285,7 @@ export function VariableInput(props: Props) {
       )}
       {hover !== null && menu === null && (
         <VariableTooltip
+          ref={tooltipRef}
           tip={hover.tip}
           left={hover.left}
           top={hover.top}

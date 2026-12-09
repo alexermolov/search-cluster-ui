@@ -27,7 +27,7 @@ type EditorLanguage = "json" | "graphql" | "text";
  * Grace period before a hover tooltip closes. The popup is interactive, so the
  * pointer needs time to travel from the editor onto the Edit button.
  */
-const HOVER_DISMISS_DELAY_MS = 220;
+const HOVER_DISMISS_DELAY_MS = 450;
 
 interface Props {
   value: string;
@@ -75,6 +75,7 @@ export function JsonEditor({
     start: number;
     tip: VariableTip;
   } | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
 
   // Keep latest callbacks in refs so the editor is not rebuilt on every change.
   const onChangeRef = useRef(onChange);
@@ -192,7 +193,7 @@ export function JsonEditor({
                 ? previous
                 : {
                     left: coords.left,
-                    top: coords.bottom + 4,
+                    top: coords.bottom + 2,
                     start,
                     tip: {
                       name: token.name,
@@ -202,7 +203,11 @@ export function JsonEditor({
                   },
             );
           },
-          mouseleave() {
+          mouseout(event) {
+            const related = event.relatedTarget as Node | null;
+            if (related && tooltipRef.current && tooltipRef.current.contains(related)) {
+              return;
+            }
             scheduleDismiss();
           },
         }),
@@ -261,6 +266,7 @@ export function JsonEditor({
       />
       {hover !== null && (
         <VariableTooltip
+          ref={tooltipRef}
           tip={hover.tip}
           left={hover.left}
           top={hover.top}
