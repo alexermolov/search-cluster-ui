@@ -31,7 +31,7 @@ export interface HttpKeyValue {
 }
 
 export type HttpBody =
-  | { mode: 'none' }
+  | { mode: 'none'; previous?: HttpBody }
   | { mode: 'raw'; content: string; language: HttpBodyLanguage }
   | { mode: 'urlencoded'; items: HttpKeyValue[] }
   | { mode: 'formdata'; items: HttpKeyValue[] }

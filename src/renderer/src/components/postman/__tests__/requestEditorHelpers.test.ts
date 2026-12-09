@@ -237,14 +237,33 @@ describe("convertBodyFor", () => {
     });
   });
 
-  it("clears the body explicitly when switching to none", () => {
-    expect(convertBodyFor("none", rawBody('{"a":1}'))).toEqual({
+  it("preserves the body in previous when switching to none", () => {
+    const original = rawBody('{"a":1}');
+    expect(convertBodyFor("none", original)).toEqual({
       ok: true,
-      body: { mode: "none" },
+      body: { mode: "none", previous: original },
     });
   });
 
-  it("starts empty when switching away from none", () => {
+  it("restores the previous body when switching away from none", () => {
+    const previous = rawBody('{"a":1}');
+    expect(convertBodyFor("raw", { mode: "none", previous })).toEqual({
+      ok: true,
+      body: previous,
+    });
+  });
+
+  it("converts the previous body when switching away from none to a different mode", () => {
+    const previous = rawBody('{"name":"Ada"}');
+    const result = convertBodyFor("urlencoded", { mode: "none", previous });
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.body.mode !== "urlencoded") return;
+    expect(result.body.items.map(({ key, value }) => [key, value])).toEqual([
+      ["name", "Ada"],
+    ]);
+  });
+
+  it("starts empty when switching away from none with no previous body", () => {
     expect(convertBodyFor("raw", { mode: "none" })).toEqual({
       ok: true,
       body: { mode: "raw", content: "", language: "json" },

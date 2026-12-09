@@ -278,8 +278,12 @@ export function convertBodyFor(
   current: HttpBody,
 ): BodyConversion {
   if (mode === current.mode) return { ok: true, body: current };
-  if (mode === "none") return { ok: true, body: { mode: "none" } };
-  if (current.mode === "none") return { ok: true, body: emptyBodyFor(mode) };
+  if (mode === "none") return { ok: true, body: { mode: "none", previous: current } };
+  if (current.mode === "none") {
+    const source = current.previous ?? emptyBodyFor(mode);
+    if (source.mode === mode) return { ok: true, body: source };
+    return convertBodyFor(mode, source);
+  }
 
   switch (current.mode) {
     case "raw":
