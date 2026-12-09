@@ -23,6 +23,12 @@ import {
 
 type EditorLanguage = "json" | "graphql" | "text";
 
+/**
+ * Grace period before a hover tooltip closes. The popup is interactive, so the
+ * pointer needs time to travel from the editor onto the Edit button.
+ */
+const HOVER_DISMISS_DELAY_MS = 220;
+
 interface Props {
   value: string;
   onChange: (v: string) => void;
@@ -37,6 +43,7 @@ interface Props {
   className?: string;
   style?: React.CSSProperties;
   variableScope?: PostmanVariableScope;
+  onEditVariable?: (name: string) => void;
 }
 
 /**
@@ -55,6 +62,7 @@ export function JsonEditor({
   className,
   style,
   variableScope,
+  onEditVariable,
 }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -77,6 +85,28 @@ export function JsonEditor({
   completionsRef.current = completions;
   const variableScopeRef = useRef(variableScope);
   variableScopeRef.current = variableScope;
+  const onEditVariableRef = useRef(onEditVariable);
+  onEditVariableRef.current = onEditVariable;
+
+  // The tooltip is interactive, so leaving the editor must not dismiss it
+  // instantly: the pointer needs a moment to travel onto the Edit button.
+  const dismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function cancelDismiss(): void {
+    if (dismissTimer.current === null) return;
+    clearTimeout(dismissTimer.current);
+    dismissTimer.current = null;
+  }
+
+  function scheduleDismiss(): void {
+    cancelDismiss();
+    dismissTimer.current = setTimeout(() => {
+      dismissTimer.current = null;
+      setHover(null);
+    }, HOVER_DISMISS_DELAY_MS);
+  }
+
+  useEffect(() => cancelDismiss, []);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -130,6 +160,8 @@ export function JsonEditor({
         }),
         EditorView.domEventHandlers({
           mousemove(event, editorView) {
+            // The pointer is back over the text, so any pending dismiss is obsolete.
+            cancelDismiss();
             const scope = variableScopeRef.current;
             const pos = editorView.posAtCoords({
               x: event.clientX,
@@ -171,7 +203,7 @@ export function JsonEditor({
             );
           },
           mouseleave() {
-            setHover(null);
+            scheduleDismiss();
           },
         }),
         Prec.highest(
@@ -233,6 +265,17 @@ export function JsonEditor({
           left={hover.left}
           top={hover.top}
           onDismiss={() => setHover(null)}
+          onHoverStart={cancelDismiss}
+          onHoverEnd={scheduleDismiss}
+          onEdit={
+            onEditVariable && !hover.tip.dynamic
+              ? () => {
+                  cancelDismiss();
+                  setHover(null);
+                  onEditVariable(hover.tip.name);
+                }
+              : undefined
+          }
         />
       )}
     </>

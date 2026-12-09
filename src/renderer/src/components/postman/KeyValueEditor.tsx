@@ -12,6 +12,7 @@ interface Props {
   valuePlaceholder?: string;
   addLabel?: string;
   variables?: PostmanVariableScope;
+  onEditVariable?: (name: string) => void;
 }
 
 /** Checkbox + key + value table used by params, headers and form bodies. */
@@ -22,6 +23,7 @@ export function KeyValueEditor({
   valuePlaceholder = "Value",
   addLabel = "Add",
   variables,
+  onEditVariable,
 }: Props) {
   function update(id: string, patch: Partial<HttpKeyValue>): void {
     onChange(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
@@ -64,6 +66,7 @@ export function KeyValueEditor({
               variables={variables}
               placeholder={keyPlaceholder}
               onChange={(key) => update(item.id, { key })}
+              onEditVariable={onEditVariable}
             />
           ) : (
             <input
@@ -80,6 +83,7 @@ export function KeyValueEditor({
               variables={variables}
               placeholder={valuePlaceholder}
               onChange={(value) => update(item.id, { value })}
+              onEditVariable={onEditVariable}
             />
           ) : (
             <input

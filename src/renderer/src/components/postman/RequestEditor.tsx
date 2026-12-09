@@ -46,6 +46,7 @@ interface Props {
   /** cURL export format shared with the workspace header. */
   curlFormat: CurlFormat;
   onCurlFormatChange: (format: CurlFormat) => void;
+  onEditVariable?: (name: string) => void;
 }
 
 export function RequestEditor({
@@ -64,6 +65,7 @@ export function RequestEditor({
   onSaveCode,
   curlFormat,
   onCurlFormatChange,
+  onEditVariable,
 }: Props) {
   const [tab, setTab] = useState<EditorTab>("params");
   const [urlDraft, setUrlDraft] = useState(() => buildUrl(request));
@@ -149,6 +151,7 @@ export function RequestEditor({
               onSend();
             }
           }}
+          onEditVariable={onEditVariable}
         />
         <button
           type="button"
@@ -265,6 +268,7 @@ export function RequestEditor({
             keyPlaceholder="Parameter"
             valuePlaceholder="Value"
             addLabel="Add parameter"
+            onEditVariable={onEditVariable}
           />
         )}
 
@@ -276,6 +280,7 @@ export function RequestEditor({
             keyPlaceholder="Header"
             valuePlaceholder="Value"
             addLabel="Add header"
+            onEditVariable={onEditVariable}
           />
         )}
 
@@ -301,6 +306,7 @@ export function RequestEditor({
             variables={variables}
             onChange={onChange}
             onSend={onSend}
+            onEditVariable={onEditVariable}
           />
         )}
 
@@ -311,6 +317,7 @@ export function RequestEditor({
             inheritedAuth={inheritedAuth}
             variables={variables}
             onChange={onChange}
+            onEditVariable={onEditVariable}
           />
         )}
 

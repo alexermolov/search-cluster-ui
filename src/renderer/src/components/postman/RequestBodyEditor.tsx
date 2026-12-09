@@ -19,10 +19,11 @@ interface Props {
   variables: PostmanVariableScope;
   onChange: (patch: Partial<HttpRequestDef>) => void;
   onSend: () => void;
+  onEditVariable?: (name: string) => void;
 }
 
 /** Body tab: raw/urlencoded/form-data/GraphQL editors. */
-export function RequestBodyEditor({ request, variables, onChange, onSend }: Props) {
+export function RequestBodyEditor({ request, variables, onChange, onSend, onEditVariable }: Props) {
   const body = request.body;
   const bodyMode = body.mode;
   const graphqlVariablesError =
@@ -139,6 +140,7 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
           minHeight="220px"
           placeholder='{"key": "value"}'
           variableScope={variables}
+          onEditVariable={onEditVariable}
         />
       )}
       {body.mode === "urlencoded" && (
@@ -147,6 +149,7 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
           variables={variables}
           onChange={(items) => onChange({ body: { mode: "urlencoded", items } })}
           addLabel="Add field"
+          onEditVariable={onEditVariable}
         />
       )}
       {body.mode === "formdata" && (
@@ -155,6 +158,7 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
           variables={variables}
           onChange={(items) => onChange({ body: { mode: "formdata", items } })}
           addLabel="Add field"
+          onEditVariable={onEditVariable}
         />
       )}
       {body.mode === "graphql" && (
@@ -177,6 +181,7 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
               minHeight="220px"
               placeholder={"query {\n  field\n}"}
               variableScope={variables}
+              onEditVariable={onEditVariable}
             />
           </div>
           <div className="field">
@@ -204,6 +209,7 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
               minHeight="120px"
               placeholder="{}"
               variableScope={variables}
+              onEditVariable={onEditVariable}
             />
           </div>
         </div>

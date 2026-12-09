@@ -4709,12 +4709,36 @@ button.dropdown-item {
     border-radius: var(--radius);
     background: var(--bg-elevated);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-    pointer-events: none;
+    /* Interactive: the header exposes an Edit action for stored variables. */
+    pointer-events: auto;
+}
+
+.postman-variable-tooltip-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
 }
 
 .postman-variable-tooltip-name {
     font-family: var(--mono);
     font-size: 11px;
+    color: var(--accent);
+}
+
+.postman-variable-tooltip-edit {
+    margin-left: auto;
+    padding: 1px 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 10px;
+    line-height: 1.5;
+    cursor: pointer;
+}
+
+.postman-variable-tooltip-edit:hover {
+    border-color: var(--accent);
     color: var(--accent);
 }
 

@@ -54,11 +54,19 @@ export function VariableTooltip({
   left,
   top,
   onDismiss,
+  onEdit,
+  onHoverStart,
+  onHoverEnd,
 }: {
   tip: VariableTip;
   left: number;
   top: number;
   onDismiss?: () => void;
+  onEdit?: () => void;
+  /** Pointer entered the popup; callers cancel a pending dismiss. */
+  onHoverStart?: () => void;
+  /** Pointer left the popup; callers may schedule a dismiss. */
+  onHoverEnd?: () => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState({ left, top });
@@ -91,8 +99,24 @@ export function VariableTooltip({
       role="tooltip"
       className="postman-variable-tooltip"
       style={{ left: pos.left, top: pos.top }}
+      onMouseEnter={onHoverStart}
+      onMouseLeave={onHoverEnd}
     >
-      <span className="postman-variable-tooltip-name">{`{{${tip.name}}}`}</span>
+      <div className="postman-variable-tooltip-header">
+        <span className="postman-variable-tooltip-name">{`{{${tip.name}}}`}</span>
+        {onEdit && !tip.dynamic && (
+          <button
+            type="button"
+            className="postman-variable-tooltip-edit"
+            onClick={(e) => {
+              e.stopPropagation();
+              onEdit();
+            }}
+          >
+            Edit
+          </button>
+        )}
+      </div>
       <span className="postman-variable-tooltip-value mono">
         {tooltipValue(tip)}
       </span>

@@ -592,6 +592,46 @@ export function previewVariable(
   }
 }
 
+/** Where a resolved variable value originates. */
+export type VariableSource =
+  | 'dynamic'
+  | 'local'
+  | 'environment'
+  | 'collection'
+  | 'folder'
+  | 'global'
+  | undefined
+
+/**
+ * Determine which scope defines a variable so the UI can open the right editor.
+ * Returns the source name and, for folders, the 0-based index (outermost = 0).
+ */
+export function findVariableSource(
+  scope: PostmanVariableScope,
+  name: string,
+): { source: VariableSource; folderIndex?: number } | undefined {
+  const trimmed = name.trim()
+  if (trimmed === '') return undefined
+  if (DYNAMIC_VARIABLE_SET.has(trimmed)) return { source: 'dynamic' }
+
+  const findIn = (items: HttpKeyValue[] | undefined): boolean => {
+    for (const item of items ?? []) {
+      if (item.enabled && item.key.trim() === trimmed) return true
+    }
+    return false
+  }
+
+  if (findIn(scope.local)) return { source: 'local' }
+  if (findIn(scope.environment)) return { source: 'environment' }
+  if (findIn(scope.collection)) return { source: 'collection' }
+  const folders = scope.folders ?? []
+  for (let i = folders.length - 1; i >= 0; i--) {
+    if (findIn(folders[i])) return { source: 'folder', folderIndex: i }
+  }
+  if (findIn(scope.globals)) return { source: 'global' }
+  return undefined
+}
+
 /** Expand variables in every string field of a request definition. */
 export function resolveRequestVariables(
   request: HttpRequestDef,

@@ -14,6 +14,7 @@ import {
   findNode,
   findRequestInCollections,
   findRequestItem,
+  findVariableSource,
   flattenRequests,
   insertNode,
   makeFolder,
@@ -629,6 +630,37 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     setContainerEditor({ collectionId, nodeId });
   }
 
+  /**
+   * Open the editor that owns `name` so a `{{placeholder}}` can be changed
+   * without hunting through the sidebar. Request-local variables have no
+   * dedicated editor, so they are ignored.
+   */
+  function editVariable(name: string): void {
+    const found = findVariableSource(variableScope, name);
+    if (found === undefined) return;
+    switch (found.source) {
+      case "global":
+      case "collection":
+        setVariablesOpen(true);
+        return;
+      case "environment":
+        setEnvironmentsOpen(true);
+        return;
+      case "folder": {
+        const folder =
+          found.folderIndex === undefined
+            ? undefined
+            : selectedFolderPath[found.folderIndex];
+        if (folder !== undefined && selectedCollection !== null) {
+          editContainer(selectedCollection.id, folder.id);
+        }
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
   function saveContainer(
     editor: ContainerEditorState,
     value: ContainerEditorValue,
@@ -1173,6 +1205,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
                 onSaveCode={(language) => void saveCode(language)}
                 curlFormat={curlFormat}
                 onCurlFormatChange={setCurlFormat}
+                onEditVariable={editVariable}
               />
               <ResizeHandle
                 orientation="horizontal"
