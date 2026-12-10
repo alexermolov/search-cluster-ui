@@ -4876,6 +4876,12 @@ button.dropdown-item {
     min-width: 90px;
 }
 
+.postman-body-source-hint {
+    font-size: 11px;
+    color: var(--text-dim);
+    white-space: nowrap;
+}
+
 .postman-graphql .field textarea {
     resize: vertical;
 }

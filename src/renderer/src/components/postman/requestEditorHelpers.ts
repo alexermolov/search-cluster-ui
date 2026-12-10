@@ -34,6 +34,42 @@ export type BodyConversion =
   | { ok: true; body: HttpBody }
   | { ok: false; reason: string };
 
+/**
+ * Drop the `source` chain from a body. Stored originals never nest, so
+ * `body.source` is always a plain body without its own `source`.
+ */
+export function withoutBodySource(body: HttpBody): HttpBody {
+  switch (body.mode) {
+    case "none":
+      return body.previous
+        ? { mode: "none", previous: withoutBodySource(body.previous) }
+        : { mode: "none" };
+    case "raw":
+      return { mode: "raw", content: body.content, language: body.language };
+    case "urlencoded":
+      return { mode: "urlencoded", items: body.items };
+    case "formdata":
+      return { mode: "formdata", items: body.items };
+    case "graphql":
+      return { mode: "graphql", query: body.query, variables: body.variables };
+  }
+}
+
+function withBodySource(body: HttpBody, source: HttpBody): HttpBody {
+  switch (body.mode) {
+    case "none":
+      return body;
+    case "raw":
+      return { ...body, source };
+    case "urlencoded":
+      return { ...body, source };
+    case "formdata":
+      return { ...body, source };
+    case "graphql":
+      return { ...body, source };
+  }
+}
+
 function emptyBodyFor(mode: HttpBody["mode"]): HttpBody {
   switch (mode) {
     case "none":
@@ -269,22 +305,23 @@ function formToRaw(items: HttpKeyValue[]): BodyConversion {
 }
 
 /**
- * Convert the current body to `mode`, preserving its contents where possible.
- * Returns a failure when the contents cannot be represented in the target mode
- * so the caller can keep the original body instead of silently clearing it.
+ * The body the user actually authored, before any body-type switch converted
+ * it. Switching types always converts from this original, so a chain like
+ * `raw → GraphQL → form-data` converts the raw body instead of the GraphQL
+ * representation, and `raw → GraphQL → raw` restores the original text.
  */
-export function convertBodyFor(
+export function authoredBody(body: HttpBody): HttpBody {
+  if (body.mode === "none") {
+    return body.previous ? authoredBody(body.previous) : body;
+  }
+  return body.source ? withoutBodySource(body.source) : body;
+}
+
+/** Convert a plain body (no `source` chain) to `mode`. */
+function convertPlainBody(
   mode: HttpBody["mode"],
   current: HttpBody,
 ): BodyConversion {
-  if (mode === current.mode) return { ok: true, body: current };
-  if (mode === "none") return { ok: true, body: { mode: "none", previous: current } };
-  if (current.mode === "none") {
-    const source = current.previous ?? emptyBodyFor(mode);
-    if (source.mode === mode) return { ok: true, body: source };
-    return convertBodyFor(mode, source);
-  }
-
   switch (current.mode) {
     case "raw":
       if (mode === "graphql") return rawToGraphql(current.content);
@@ -317,6 +354,36 @@ export function convertBodyFor(
     ok: false,
     reason: `A ${BODY_MODE_LABELS[current.mode]} body cannot be converted to ${BODY_MODE_LABELS[mode]}.`,
   };
+}
+
+/**
+ * Convert the body to `mode`, always deriving the result from the body the user
+ * authored rather than from a previous conversion. Returns a failure when the
+ * authored body cannot be represented in the target mode so the caller can keep
+ * the current body instead of silently clearing it.
+ */
+export function convertBodyFor(
+  mode: HttpBody["mode"],
+  current: HttpBody,
+): BodyConversion {
+  if (mode === current.mode) return { ok: true, body: current };
+  if (mode === "none") {
+    return { ok: true, body: { mode: "none", previous: current } };
+  }
+
+  // Coming back from `none` restores the body that was there, edits included.
+  if (current.mode === "none" && current.previous?.mode === mode) {
+    return { ok: true, body: current.previous };
+  }
+
+  const source = authoredBody(current);
+  // Switching back to the authored mode restores it verbatim.
+  if (source.mode === mode) return { ok: true, body: source };
+  if (source.mode === "none") return { ok: true, body: emptyBodyFor(mode) };
+
+  const converted = convertPlainBody(mode, source);
+  if (!converted.ok) return converted;
+  return { ok: true, body: withBodySource(converted.body, source) };
 }
 
 export function defaultAuthFor(

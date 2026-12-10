@@ -9,9 +9,11 @@ import { JsonEditor } from "../JsonEditor";
 import { KeyValueEditor } from "./KeyValueEditor";
 import { formatGraphqlQuery } from "./graphqlFormat";
 import {
+  authoredBody,
   convertBodyFor,
   formatTemplateJson,
   isValidTemplateJson,
+  withoutBodySource,
 } from "./requestEditorHelpers";
 
 interface Props {
@@ -26,6 +28,13 @@ interface Props {
 export function RequestBodyEditor({ request, variables, onChange, onSend, onEditVariable }: Props) {
   const body = request.body;
   const bodyMode = body.mode;
+  // The body the user authored; every type switch converts from this original.
+  const original = authoredBody(body);
+  const derivedFromOriginal = body.mode !== "none" && body.source !== undefined;
+  // Editing the current view makes it the authored body: the stale original is
+  // dropped so later type switches convert what the user just typed.
+  const editBody = (next: HttpBody) =>
+    onChange({ body: withoutBodySource(next) });
   const graphqlVariablesError =
     body.mode === "graphql" &&
     body.variables.trim() !== "" &&
@@ -58,18 +67,33 @@ export function RequestBodyEditor({ request, variables, onChange, onSend, onEdit
           <option value="formdata">form-data</option>
           <option value="graphql">GraphQL</option>
         </select>
+        {derivedFromOriginal && (
+          <>
+            <span
+              className="postman-body-source-hint"
+              title="Switching the body type converts this original body, not the current view"
+            >
+              {`converted from ${original.mode}`}
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              title={`Keep this ${bodyMode} body as the original, so switching types converts from it instead of from the ${original.mode} body`}
+              onClick={() => onChange({ body: withoutBodySource(body) })}
+            >
+              Use as original
+            </button>
+          </>
+        )}
         {body.mode === "raw" && (
           <>
             <select
               className="input postman-body-language"
               value={body.language}
               onChange={(event) =>
-                onChange({
-                  body: {
-                    mode: "raw",
-                    language: event.target.value as HttpBodyLanguage,
-                    content: body.content,
-                  },
+                editBody({
+                  ...body,
+                  language: event.target.value as HttpBodyLanguage,
                 })
               }
             >
@@ -84,9 +108,7 @@ export function RequestBodyEditor({ request, variables, onChange, onSend, onEdit
               onClick={() => {
                 const formatted = formatTemplateJson(body.content);
                 if (formatted !== null) {
-                  onChange({
-                    body: { ...body, content: formatted },
-                  });
+                  editBody({ ...body, content: formatted });
                 }
               }}
             >
@@ -118,7 +140,7 @@ export function RequestBodyEditor({ request, variables, onChange, onSend, onEdit
                 }
               }
               if (patch.query !== undefined || patch.variables !== undefined) {
-                onChange({ body: { ...body, mode: "graphql", ...patch } });
+                editBody({ ...body, ...patch });
               }
             }}
           >
@@ -134,7 +156,7 @@ export function RequestBodyEditor({ request, variables, onChange, onSend, onEdit
         <JsonEditor
           value={body.content}
           onChange={(content) => {
-            onChange({ body: { ...body, content } });
+            editBody({ ...body, content });
           }}
           onRun={onSend}
           minHeight="220px"
@@ -147,7 +169,7 @@ export function RequestBodyEditor({ request, variables, onChange, onSend, onEdit
         <KeyValueEditor
           items={body.items}
           variables={variables}
-          onChange={(items) => onChange({ body: { mode: "urlencoded", items } })}
+          onChange={(items) => editBody({ ...body, items })}
           addLabel="Add field"
           onEditVariable={onEditVariable}
         />
@@ -156,7 +178,7 @@ export function RequestBodyEditor({ request, variables, onChange, onSend, onEdit
         <KeyValueEditor
           items={body.items}
           variables={variables}
-          onChange={(items) => onChange({ body: { mode: "formdata", items } })}
+          onChange={(items) => editBody({ ...body, items })}
           addLabel="Add field"
           onEditVariable={onEditVariable}
         />
@@ -167,15 +189,7 @@ export function RequestBodyEditor({ request, variables, onChange, onSend, onEdit
             <span>Query</span>
             <JsonEditor
               value={body.query}
-              onChange={(query) =>
-                onChange({
-                  body: {
-                    ...body,
-                    mode: "graphql",
-                    query,
-                  },
-                })
-              }
+              onChange={(query) => editBody({ ...body, query })}
               onRun={onSend}
               language="graphql"
               minHeight="220px"
@@ -196,13 +210,7 @@ export function RequestBodyEditor({ request, variables, onChange, onSend, onEdit
             <JsonEditor
               value={body.variables}
               onChange={(bodyVariables) =>
-                onChange({
-                  body: {
-                    ...body,
-                    mode: "graphql",
-                    variables: bodyVariables,
-                  },
-                })
+                editBody({ ...body, variables: bodyVariables })
               }
               onRun={onSend}
               language="json"

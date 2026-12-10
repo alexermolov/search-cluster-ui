@@ -30,12 +30,20 @@ export interface HttpKeyValue {
   description?: string
 }
 
+/**
+ * Request body.
+ *
+ * `source` keeps the body the user actually authored. Switching the body type
+ * always converts from that original instead of from a previous conversion, so
+ * `raw → GraphQL → form-data` converts the raw body and `raw → GraphQL → raw`
+ * restores the original text. It is never sent and never exported.
+ */
 export type HttpBody =
   | { mode: 'none'; previous?: HttpBody }
-  | { mode: 'raw'; content: string; language: HttpBodyLanguage }
-  | { mode: 'urlencoded'; items: HttpKeyValue[] }
-  | { mode: 'formdata'; items: HttpKeyValue[] }
-  | { mode: 'graphql'; query: string; variables: string }
+  | { mode: 'raw'; content: string; language: HttpBodyLanguage; source?: HttpBody }
+  | { mode: 'urlencoded'; items: HttpKeyValue[]; source?: HttpBody }
+  | { mode: 'formdata'; items: HttpKeyValue[]; source?: HttpBody }
+  | { mode: 'graphql'; query: string; variables: string; source?: HttpBody }
 
 export type HttpAuth =
   | { mode: 'inherit' }

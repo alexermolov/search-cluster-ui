@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { HttpBody } from "../../../../../shared/postman";
-import { makeKeyValue } from "../../../../../shared/postman";
-import { convertBodyFor, formatTemplateJson, isValidTemplateJson } from "../requestEditorHelpers";
+import { buildRequestBody, makeKeyValue } from "../../../../../shared/postman";
+import {
+  authoredBody,
+  convertBodyFor,
+  formatTemplateJson,
+  isValidTemplateJson,
+  withoutBodySource,
+} from "../requestEditorHelpers";
 
 function rawBody(content: string): HttpBody {
   return { mode: "raw", content, language: "json" };
@@ -51,24 +57,20 @@ describe("formatTemplateJson", () => {
 
 describe("convertBodyFor", () => {
   it("converts a raw GraphQL payload into a GraphQL body", () => {
-    const result = convertBodyFor(
-      "graphql",
-      rawBody(
-        JSON.stringify({
-          query: "query { a }",
-          variables: { first: 10 },
-        }),
-      ),
-    );
-
-    expect(result).toEqual({
-      ok: true,
-      body: {
-        mode: "graphql",
+    const raw = rawBody(
+      JSON.stringify({
         query: "query { a }",
-        variables: JSON.stringify({ first: 10 }, null, 2),
-      },
-    });
+        variables: { first: 10 },
+      }),
+    );
+    const result = convertBodyFor("graphql", raw);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.body.mode !== "graphql") return;
+    expect(result.body.query).toBe("query { a }");
+    expect(result.body.variables).toBe(JSON.stringify({ first: 10 }, null, 2));
+    // The raw body stays available as the authored original.
+    expect(result.body.source).toEqual(raw);
   });
 
   it("preserves bare variable placeholders when converting raw to GraphQL", () => {
@@ -101,10 +103,10 @@ describe("convertBodyFor", () => {
       rawBody(JSON.stringify({ query: "query { a }", variables: "{{vars}}" })),
     );
 
-    expect(result).toEqual({
-      ok: true,
-      body: { mode: "graphql", query: "query { a }", variables: "{{vars}}" },
-    });
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.body.mode !== "graphql") return;
+    expect(result.body.query).toBe("query { a }");
+    expect(result.body.variables).toBe("{{vars}}");
   });
 
   it("refuses to convert a raw body that is not valid JSON", () => {
@@ -145,18 +147,16 @@ describe("convertBodyFor", () => {
       variables: '{"first": 10}',
     });
 
-    expect(result).toEqual({
-      ok: true,
-      body: {
-        mode: "raw",
-        content: JSON.stringify(
-          { query: "query { a }", variables: { first: 10 } },
-          null,
-          2,
-        ),
-        language: "json",
-      },
-    });
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.body.mode !== "raw") return;
+    expect(result.body.content).toBe(
+      JSON.stringify(
+        { query: "query { a }", variables: { first: 10 } },
+        null,
+        2,
+      ),
+    );
+    expect(result.body.language).toBe("json");
   });
 
   it("preserves placeholders when converting GraphQL back to raw", () => {
@@ -191,14 +191,10 @@ describe("convertBodyFor", () => {
       items: [makeKeyValue("name", "Ada")],
     });
 
-    expect(result).toEqual({
-      ok: true,
-      body: {
-        mode: "raw",
-        content: JSON.stringify({ name: "Ada" }, null, 2),
-        language: "json",
-      },
-    });
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.body.mode !== "raw") return;
+    expect(result.body.content).toBe(JSON.stringify({ name: "Ada" }, null, 2));
+    expect(result.body.language).toBe("json");
   });
 
   it("refuses to convert form fields with duplicate keys", () => {
@@ -268,5 +264,124 @@ describe("convertBodyFor", () => {
       ok: true,
       body: { mode: "raw", content: "", language: "json" },
     });
+  });
+});
+
+describe("authored body", () => {
+  // A raw GraphQL payload: convertible to GraphQL and to form fields.
+  const raw = rawBody(
+    JSON.stringify({ query: "query { a }", variables: { first: 10 } }),
+  );
+
+  it("converts from the authored body, not from the previous conversion", () => {
+    const toGraphql = convertBodyFor("graphql", raw);
+    expect(toGraphql.ok).toBe(true);
+    if (!toGraphql.ok) return;
+
+    // The GraphQL view is edited by the user before switching again.
+    const edited: HttpBody = {
+      ...toGraphql.body,
+      mode: "graphql",
+      query: "query { edited }",
+      variables: '{"first": 1}',
+    };
+
+    const toForm = convertBodyFor("formdata", edited);
+    expect(toForm.ok).toBe(true);
+    if (!toForm.ok || toForm.body.mode !== "formdata") return;
+    // Fields come from the raw body the user typed, not from the GraphQL view.
+    expect(toForm.body.items.map(({ key, value }) => [key, value])).toEqual([
+      ["query", "query { a }"],
+      ["variables", JSON.stringify({ first: 10 })],
+    ]);
+    expect(toForm.body.source).toEqual(raw);
+  });
+
+  it("restores the authored body verbatim when switching back", () => {
+    const toGraphql = convertBodyFor("graphql", raw);
+    expect(toGraphql.ok).toBe(true);
+    if (!toGraphql.ok) return;
+
+    const back = convertBodyFor("raw", toGraphql.body);
+    expect(back).toEqual({ ok: true, body: raw });
+  });
+
+  it("keeps the authored body across several switches", () => {
+    let body: HttpBody = raw;
+    for (const mode of ["graphql", "formdata", "urlencoded", "raw"] as const) {
+      const step = convertBodyFor(mode, body);
+      expect(step.ok).toBe(true);
+      if (!step.ok) return;
+      body = step.body;
+    }
+    expect(body).toEqual(raw);
+  });
+
+  it("reports the authored body through authoredBody", () => {
+    const toGraphql = convertBodyFor("graphql", raw);
+    expect(toGraphql.ok).toBe(true);
+    if (!toGraphql.ok) return;
+    expect(authoredBody(toGraphql.body)).toEqual(raw);
+  });
+
+  it("falls back to the previous body when the mode is none", () => {
+    const none = convertBodyFor("none", raw);
+    expect(none.ok).toBe(true);
+    if (!none.ok) return;
+    expect(authoredBody(none.body)).toEqual(raw);
+  });
+
+  it("drops the source chain with withoutBodySource", () => {
+    const toGraphql = convertBodyFor("graphql", raw);
+    expect(toGraphql.ok).toBe(true);
+    if (!toGraphql.ok) return;
+
+    const promoted = withoutBodySource(toGraphql.body);
+    expect(promoted).toEqual({
+      mode: "graphql",
+      query: "query { a }",
+      variables: JSON.stringify({ first: 10 }, null, 2),
+    });
+    expect(authoredBody(promoted)).toEqual(promoted);
+  });
+});
+
+describe("the authored original never reaches the wire", () => {
+  it("keeps source out of the prepared GraphQL body", () => {
+    const raw = rawBody(
+      JSON.stringify({ query: "query { a }", variables: { first: 10 } }),
+    );
+    const converted = convertBodyFor("graphql", raw);
+    expect(converted.ok).toBe(true);
+    if (!converted.ok) return;
+
+    const prepared = buildRequestBody({
+      body: converted.body,
+    } as Parameters<typeof buildRequestBody>[0]);
+
+    expect(prepared).toEqual({
+      kind: "text",
+      text: JSON.stringify({ query: "query { a }", variables: { first: 10 } }),
+    });
+    expect(JSON.stringify(prepared)).not.toContain("source");
+  });
+
+  it("keeps source out of the prepared raw body", () => {
+    const converted = convertBodyFor("raw", {
+      mode: "formdata",
+      items: [makeKeyValue("name", "Ada")],
+    });
+    expect(converted.ok).toBe(true);
+    if (!converted.ok) return;
+
+    const prepared = buildRequestBody({
+      body: converted.body,
+    } as Parameters<typeof buildRequestBody>[0]);
+
+    expect(prepared).toEqual({
+      kind: "text",
+      text: JSON.stringify({ name: "Ada" }, null, 2),
+    });
+    expect(JSON.stringify(prepared)).not.toContain("source");
   });
 });
