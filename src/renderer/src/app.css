@@ -5396,6 +5396,32 @@ button.dropdown-item {
     font-size: 11px;
 }
 
+.postman-variables-warning {
+    margin: 0;
+    font-size: 11px;
+    color: var(--warning, #d9a441);
+}
+
+/* Variables mode: extra column for the secret toggle. */
+.postman-kv-editor--vars .postman-kv-head,
+.postman-kv-editor--vars .postman-kv-row {
+    grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1.4fr) 24px 28px;
+}
+
+.postman-kv-secret {
+    justify-self: center;
+    opacity: 0.55;
+    font-size: 12px;
+}
+
+.postman-kv-secret.is-secret {
+    opacity: 1;
+}
+
+.postman-kv-row--duplicate .input {
+    border-color: var(--warning, #d9a441);
+}
+
 .postman-variables-modal code {
     font-family: var(--mono);
     background: var(--bg-elevated);

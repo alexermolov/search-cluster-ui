@@ -28,6 +28,11 @@ export interface HttpKeyValue {
   value: string
   enabled: boolean
   description?: string
+  /**
+   * Variable secretness. `secret` values are masked in the editor while still
+   * resolving normally in requests; ignored for headers/params.
+   */
+  type?: 'default' | 'secret'
 }
 
 /**
@@ -93,6 +98,13 @@ export interface CollectionRequestItem {
 }
 
 export type CollectionNode = CollectionFolder | CollectionRequestItem
+
+/** A named set of variables that can be activated to override lower scopes. */
+export interface PostmanEnvironment {
+  id: string
+  name: string
+  variables: HttpKeyValue[]
+}
 
 export interface PostmanCollection {
   id: string
@@ -172,6 +184,29 @@ export function makeKeyValue(
   description?: string,
 ): HttpKeyValue {
   return { id: newPostmanId('kv'), key, value, enabled, description }
+}
+
+/** Runtime shape check shared by persistence and the renderer's storage helpers. */
+export function isPostmanKeyValue(value: unknown): value is HttpKeyValue {
+  if (typeof value !== 'object' || value === null) return false
+  const candidate = value as Partial<HttpKeyValue>
+  return (
+    typeof candidate.id === 'string' &&
+    typeof candidate.key === 'string' &&
+    typeof candidate.value === 'string' &&
+    typeof candidate.enabled === 'boolean'
+  )
+}
+
+/** Runtime shape check for a persisted environment definition. */
+export function isPostmanEnvironment(value: unknown): value is PostmanEnvironment {
+  if (typeof value !== 'object' || value === null) return false
+  const candidate = value as Partial<PostmanEnvironment>
+  return (
+    typeof candidate.id === 'string' &&
+    typeof candidate.name === 'string' &&
+    Array.isArray(candidate.variables)
+  )
 }
 
 export function emptyHttpRequest(): HttpRequestDef {

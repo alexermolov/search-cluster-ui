@@ -49,16 +49,15 @@ import {
 } from "./WorkspaceDialogs";
 import {
   clearHistory,
-  loadActiveEnvironmentId,
+  clearLegacyEnvironmentState,
   loadCookies,
-  loadEnvironments,
   loadHistory,
   loadLayout,
+  loadLegacyActiveEnvironmentId,
+  loadLegacyEnvironments,
   loadTreeState,
   removeHistoryEntry,
-  saveActiveEnvironmentId,
   saveCookies,
-  saveEnvironments,
   saveLayout,
   saveTreeState,
   type PostmanCookie,
@@ -122,11 +121,9 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [containerEditor, setContainerEditor] =
     useState<ContainerEditorState | null>(null);
-  const [environments, setEnvironments] = useState<PostmanEnvironment[]>(() =>
-    loadEnvironments(),
-  );
+  const [environments, setEnvironments] = useState<PostmanEnvironment[]>([]);
   const [activeEnvironmentId, setActiveEnvironmentId] = useState<string | null>(
-    () => loadActiveEnvironmentId(),
+    null,
   );
   const [cookies, setCookies] = useState<PostmanCookie[]>(() => loadCookies());
   const [history, setHistory] = useState<PostmanHistoryEntry[]>(() =>
@@ -156,8 +153,14 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const globalsRef = useRef<HttpKeyValue[]>([]);
   const globalsDirty = useRef(false);
   const globalsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const environmentsRef = useRef<PostmanEnvironment[]>([]);
+  const environmentsDirty = useRef(false);
+  const environmentsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
 
   globalsRef.current = globals;
+  environmentsRef.current = environments;
 
   selectedRef.current = selected;
 
@@ -297,13 +300,44 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     items: HttpKeyValue[],
   ): void {
     if (environmentId === null) return;
-    const next = environments.map((environment) =>
+    const next = environmentsRef.current.map((environment) =>
       environment.id === environmentId
         ? { ...environment, variables: items }
         : environment,
     );
+    commitEnvironments(next);
+  }
+
+  function flushEnvironments(): void {
+    if (!environmentsDirty.current) return;
+    environmentsDirty.current = false;
+    void api.savePostmanEnvironments(environmentsRef.current).catch((error) => {
+      addToast(
+        `Failed to save environments: ${errorMessage(error)}`,
+        "error",
+      );
+    });
+  }
+
+  function commitEnvironments(next: PostmanEnvironment[]): void {
+    environmentsRef.current = next;
+    environmentsDirty.current = true;
     setEnvironments(next);
-    saveEnvironments(next);
+    if (environmentsSaveTimer.current) clearTimeout(environmentsSaveTimer.current);
+    environmentsSaveTimer.current = setTimeout(() => {
+      environmentsSaveTimer.current = null;
+      flushEnvironments();
+    }, SAVE_DEBOUNCE_MS);
+  }
+
+  function changeActiveEnvironment(id: string | null): void {
+    setActiveEnvironmentId(id);
+    void api.savePostmanActiveEnvironmentId(id).catch((error) => {
+      addToast(
+        `Failed to save active environment: ${errorMessage(error)}`,
+        "error",
+      );
+    });
   }
 
   useEffect(() => {
@@ -397,6 +431,37 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        let list = await api.getPostmanEnvironments();
+        let activeId = await api.getPostmanActiveEnvironmentId();
+        if (cancelled) return;
+        // One-time migration from the earlier localStorage storage.
+        const legacy = loadLegacyEnvironments();
+        if (list.length === 0 && legacy.length > 0) {
+          list = legacy;
+          activeId = loadLegacyActiveEnvironmentId();
+          void api.savePostmanEnvironments(list).catch(() => undefined);
+          void api.savePostmanActiveEnvironmentId(activeId).catch(() => undefined);
+        }
+        if (legacy.length > 0) clearLegacyEnvironmentState();
+        environmentsRef.current = list;
+        setEnvironments(list);
+        setActiveEnvironmentId(activeId);
+      } catch (error) {
+        addToast(
+          `Failed to load environments: ${errorMessage(error)}`,
+          "error",
+        );
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Persist any debounced edits when the mode is closed.
   useEffect(() => {
     const timers = saveTimers.current;
@@ -416,6 +481,10 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
       if (globalsSaveTimer.current) clearTimeout(globalsSaveTimer.current);
       globalsSaveTimer.current = null;
       flushGlobals();
+      if (environmentsSaveTimer.current)
+        clearTimeout(environmentsSaveTimer.current);
+      environmentsSaveTimer.current = null;
+      flushEnvironments();
     };
   }, []);
 
@@ -1044,6 +1113,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
       collectionsRef,
       selectedRef,
       globalsRef,
+      environmentsRef,
       activeEnvironment,
       cookies,
       setSending,
@@ -1182,10 +1252,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
             activeEnvironmentId={activeEnvironmentId}
             hasSelectedRequest={selectedItem !== null}
             curlFormat={curlFormat}
-            onEnvironmentChange={(id) => {
-              setActiveEnvironmentId(id);
-              saveActiveEnvironmentId(id);
-            }}
+            onEnvironmentChange={(id) => changeActiveEnvironment(id)}
             onOpenCurl={() => setCurlOpen(true)}
             onOpenWebSocket={() => setWsOpen(true)}
             onRenameSelected={promptRenameSelected}
@@ -1275,14 +1342,8 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         environmentsOpen={environmentsOpen}
         environments={environments}
         activeEnvironmentId={activeEnvironmentId}
-        onEnvironmentsChange={(next) => {
-          setEnvironments(next);
-          saveEnvironments(next);
-        }}
-        onActiveEnvironmentChange={(id) => {
-          setActiveEnvironmentId(id);
-          saveActiveEnvironmentId(id);
-        }}
+        onEnvironmentsChange={(next) => commitEnvironments(next)}
+        onActiveEnvironmentChange={(id) => changeActiveEnvironment(id)}
         onCloseEnvironments={() => setEnvironmentsOpen(false)}
         containerEditor={containerEditor}
         collections={collections}

@@ -63,6 +63,7 @@ import {
   type HttpKeyValue,
   type HttpRequestDef,
   type PostmanCollection,
+  type PostmanEnvironment,
 } from '../shared/postman'
 import { parseHttpFile } from '../shared/httpFile'
 import { load as loadYaml } from 'js-yaml'
@@ -776,6 +777,19 @@ export function registerIpcHandlers(
   ipcMain.handle(
     IPC.PostmanGlobalsSave,
     (_e, variables: HttpKeyValue[]) => postmanStore.saveGlobals(variables),
+  )
+  ipcMain.handle(IPC.PostmanEnvironmentsGet, () => postmanStore.getEnvironments())
+  ipcMain.handle(
+    IPC.PostmanEnvironmentsSave,
+    (_e, environments: PostmanEnvironment[]) =>
+      postmanStore.saveEnvironments(environments),
+  )
+  ipcMain.handle(IPC.PostmanActiveEnvironmentGet, () =>
+    postmanStore.getActiveEnvironmentId(),
+  )
+  ipcMain.handle(
+    IPC.PostmanActiveEnvironmentSave,
+    (_e, id: string | null) => postmanStore.saveActiveEnvironmentId(id),
   )
   ipcMain.handle(IPC.PostmanCollectionsImport, async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog({
