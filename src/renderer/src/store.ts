@@ -3,6 +3,7 @@ import type { SaveConnectionInput } from "../../shared/ipc";
 import type { IndexInfo, Overview, StoredConnection } from "../../shared/types";
 import { api, errorMessage } from "./api";
 import { readLastActiveId, writeLastActiveId } from "./lastActiveId";
+import { removeWorkspace } from "./queryTabs";
 
 export type Tab =
   | "overview"
@@ -272,6 +273,7 @@ export const useApp = create<AppStore>((set, get) => {
 
     removeConnection: async (id) => {
       await api.deleteConnection(id);
+      removeWorkspace(id);
       const connections = await api.listConnections();
       const nextActive =
         get().activeId === id ? (connections[0]?.id ?? null) : get().activeId;

@@ -29,11 +29,6 @@ import { ExplainDialog } from "./ExplainDialog";
 import { ExportDialog } from "./ExportDialog";
 import { ProfilePanel } from "./ProfilePanel";
 
-const DEFAULT_QUERY = `{
-  "size": 20,
-  "query": { "match_all": {} }
-}`;
-
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 const MAX_TABLE_COLUMNS = 10;
 const TAB_TITLE_LIMIT = 24;
@@ -130,8 +125,14 @@ function HighlightBlock({
 
 interface Props {
   tabId: string;
+  /** Restored editor index for this tab (persisted workspace). */
+  initialIndex: string;
+  /** Restored editor text for this tab (persisted workspace). */
+  initialText: string;
   /** Report the tab title (index pattern after a run) to the tab manager. */
   onTitle: (tabId: string, title: string) => void;
+  /** Report editor content so the tab manager can persist the workspace. */
+  onContentChange: (tabId: string, index: string, text: string) => void;
   indexRequest: { id: number; index: string; query?: string } | null;
   onIndexRequestHandled: (id: number) => void;
 }
@@ -143,7 +144,10 @@ interface Props {
  */
 export function QueryTabView({
   tabId,
+  initialIndex,
+  initialText,
   onTitle,
+  onContentChange,
   indexRequest,
   onIndexRequestHandled,
 }: Props) {
@@ -151,13 +155,13 @@ export function QueryTabView({
   const indices = useApp((s) => s.indices);
   const openQueryForField = useApp((s) => s.openQueryForField);
 
-  const [index, setIndex] = useState("");
+  const [index, setIndex] = useState(initialIndex);
   const filteredIndices = useMemo(() => {
     const q = index.trim().toLowerCase();
     if (!q) return indices;
     return indices.filter((i) => i.name.toLowerCase().includes(q));
   }, [indices, index]);
-  const [text, setText] = useState(DEFAULT_QUERY);
+  const [text, setText] = useState(initialText);
   const [result, setResult] = useState<SearchResults | null>(null);
   const [msearchResult, setMsearchResult] = useState<MsearchResults | null>(
     null,
@@ -184,7 +188,7 @@ export function QueryTabView({
     loadHistory(),
   );
   const [snippets, setSnippets] = useState<QuerySnippet[]>(() =>
-    loadSnippets(),
+    loadSnippets(activeId ?? ""),
   );
   const [historyOpen, setHistoryOpen] = useState(false);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
@@ -228,6 +232,11 @@ export function QueryTabView({
     }
     onIndexRequestHandled(indexRequest.id);
   }, [indexRequest, onIndexRequestHandled]);
+
+  // Report editor content changes up to the tab manager for persistence.
+  useEffect(() => {
+    onContentChange(tabId, index, text);
+  }, [tabId, index, text, onContentChange]);
 
   // Close index dropdown on outside click.
   useEffect(() => {
@@ -488,7 +497,7 @@ export function QueryTabView({
       const existing = snippets.find((s) => s.id === snippetForm.id);
       if (existing != null) {
         setSnippets(
-          saveSnippet({
+          saveSnippet(activeId ?? "", {
             id: existing.id,
             name,
             index: existing.index,
@@ -497,7 +506,13 @@ export function QueryTabView({
         );
       }
     } else {
-      setSnippets(saveSnippet({ name, index: index.trim(), body: text }));
+      setSnippets(
+        saveSnippet(activeId ?? "", {
+          name,
+          index: index.trim(),
+          body: text,
+        }),
+      );
     }
     setSnippetForm(null);
   }
@@ -842,7 +857,7 @@ export function QueryTabView({
                         title="Delete snippet"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setSnippets(removeSnippet(s.id));
+                          setSnippets(removeSnippet(activeId ?? "", s.id));
                         }}
                       >
                         ✕
