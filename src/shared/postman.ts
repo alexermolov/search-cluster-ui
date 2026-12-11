@@ -1283,6 +1283,7 @@ function parseKeyValue(raw: unknown): HttpKeyValue | null {
     value: asString(raw.value),
     enabled: raw.disabled !== true,
     description: asString(raw.description) || undefined,
+    ...(raw.type === 'secret' ? { type: 'secret' as const } : {}),
   }
 }
 
@@ -1636,7 +1637,7 @@ function exportKeyValue(item: HttpKeyValue): Record<string, unknown> {
   return {
     key: item.key,
     value: item.value,
-    type: 'text',
+    type: item.type === 'secret' ? 'secret' : 'text',
     ...(item.description ? { description: item.description } : {}),
     ...(item.enabled ? {} : { disabled: true }),
   }
