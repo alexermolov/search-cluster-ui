@@ -114,6 +114,9 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const [curlFormat, setCurlFormat] = useState<CurlFormat>("windows");
   const [wsOpen, setWsOpen] = useState(false);
   const [variablesOpen, setVariablesOpen] = useState(false);
+  const [variablesCollectionId, setVariablesCollectionId] = useState<
+    string | null
+  >(null);
   const [environmentsOpen, setEnvironmentsOpen] = useState(false);
   const [cookiesOpen, setCookiesOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -175,6 +178,15 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
       : null;
 
   const variableCollection = selectedCollection ?? activeCollection;
+  // The Variables dialog can target any collection, not just the active one,
+  // so collection variables added elsewhere (e.g. the collection details
+  // dialog) can still be reviewed. Fall back to the request's collection when
+  // the stored selection no longer exists.
+  const variablesTargetCollectionId =
+    variablesCollectionId !== null &&
+    collections.some((collection) => collection.id === variablesCollectionId)
+      ? variablesCollectionId
+      : variableCollection?.id ?? null;
   const selectedFolderPath =
     selectedItem !== null && selectedCollection !== null
       ? findParentFolders(selectedCollection.items, selectedItem.id) ?? []
@@ -641,6 +653,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     switch (found.source) {
       case "global":
       case "collection":
+        setVariablesCollectionId(variableCollection?.id ?? null);
         setVariablesOpen(true);
         return;
       case "environment":
@@ -1126,7 +1139,10 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
           expanded={expanded}
           collapsedCollections={collapsedCollections}
           onClose={onClose}
-          onOpenVariables={() => setVariablesOpen(true)}
+          onOpenVariables={() => {
+            setVariablesCollectionId(variableCollection?.id ?? null);
+            setVariablesOpen(true);
+          }}
           onOpenEnvironments={() => setEnvironmentsOpen(true)}
           onOpenCookies={() => setCookiesOpen(true)}
           onOpenHistory={() => setHistoryOpen(true)}
@@ -1308,11 +1324,13 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         onImportCurl={importCurl}
         variablesOpen={variablesOpen}
         globals={globals}
-        variableCollection={variableCollection}
+        variableCollectionId={variablesTargetCollectionId}
+        onSelectVariableCollection={setVariablesCollectionId}
         onGlobalsChange={updateGlobals}
         onCollectionChange={(items) => {
-          const collection = selectedCollection ?? activeCollection;
-          if (collection) updateCollectionVariables(collection.id, items);
+          if (variablesTargetCollectionId !== null) {
+            updateCollectionVariables(variablesTargetCollectionId, items);
+          }
         }}
         onCloseVariables={() => setVariablesOpen(false)}
         prompt={prompt}

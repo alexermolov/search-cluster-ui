@@ -12,6 +12,7 @@ export type Tab =
   | "shards"
   | "snapshots"
   | "schemas"
+  | "snippets"
   | "settings";
 export type Theme = "dark" | "light";
 

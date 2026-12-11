@@ -2330,7 +2330,8 @@ textarea.input {
 .indices,
 .overview,
 .shards,
-.snapshots {
+.snapshots,
+.snippets-panel {
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -2340,8 +2341,28 @@ textarea.input {
 .indices .toolbar,
 .overview .toolbar,
 .shards .toolbar,
-.snapshots .toolbar {
+.snapshots .toolbar,
+.snippets-panel .toolbar {
     flex-shrink: 0;
+}
+
+/* ---------- Saved query snippets ---------- */
+
+.snippet-actions {
+    display: inline-flex;
+    gap: 4px;
+}
+
+/* Keep the preview column from stretching the table: clip long bodies. */
+.snippets-panel .table td:nth-child(3) {
+    max-width: 420px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.snippet-modal {
+    width: min(760px, 92vw);
 }
 
 /* ---------- Query / docs ---------- */
