@@ -23,6 +23,7 @@ import { api, errorMessage } from "../../api";
 import { CommandPalettePanel, useKafkaPaletteCommands } from "../CommandPalette";
 import { addToast } from "../../toasts";
 import { readLastActiveId, writeLastActiveId } from "../../lastActiveId";
+import { bookmarkStorageKey, bookmarkedFirst, useBookmarks } from "../../bookmarks";
 import { shareConnection, decodeFromBase64 } from "../../share";
 import { useApp } from "../../store";
 import { ImportDialog } from "../ImportDialog";
@@ -61,6 +62,9 @@ const LIVE_TAIL_MAX_MESSAGES = 1000;
 export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   const [connections, setConnections] = useState<StoredKafkaConnection[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const topicBookmarks = useBookmarks(
+    bookmarkStorageKey("kafka.topics", activeId),
+  );
   const [viewMode, setViewMode] = useState<"topics" | "consumers">("topics");
   const [topics, setTopics] = useState<KafkaTopicInfo[]>([]);
   const [topicFilter, setTopicFilter] = useState("");
@@ -220,10 +224,11 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   ]);
   const visibleTopics = useMemo(() => {
     const needle = topicFilter.trim().toLocaleLowerCase();
-    return needle
+    const filtered = needle
       ? topics.filter((item) => item.name.toLocaleLowerCase().includes(needle))
       : topics;
-  }, [topics, topicFilter]);
+    return bookmarkedFirst(filtered, (item) => item.name, topicBookmarks.names);
+  }, [topics, topicFilter, topicBookmarks.names]);
   const visibleConsumerGroups = useMemo(() => {
     const needle = consumerFilter.trim().toLocaleLowerCase();
     return consumerGroups.filter((group) => {
@@ -836,6 +841,8 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
               onLoadMessages={(topic) => void loadMessages(topic)}
               onOpenTopicDetail={(topic) => void openTopicDetail(topic)}
               onDeleteTopic={(topic) => void removeTopic(topic)}
+              isTopicBookmarked={topicBookmarks.isBookmarked}
+              onToggleTopicBookmark={topicBookmarks.toggleBookmark}
               topicFilter={topicFilter}
               onTopicFilterChange={setTopicFilter}
               consumerFilter={consumerFilter}

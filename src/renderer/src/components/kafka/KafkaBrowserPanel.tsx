@@ -2,6 +2,7 @@ import type {
   KafkaConsumerGroupInfo,
   KafkaTopicInfo,
 } from "../../../../shared/types";
+import { BookmarkStar } from "../BookmarkStar";
 
 export type KafkaViewMode = "topics" | "consumers";
 
@@ -15,6 +16,8 @@ type KafkaBrowserPanelProps = {
   onLoadMessages: (topic: string) => void;
   onOpenTopicDetail: (topic: string) => void;
   onDeleteTopic: (topic: string) => void;
+  isTopicBookmarked: (topic: string) => boolean;
+  onToggleTopicBookmark: (topic: string) => void;
   topicFilter: string;
   onTopicFilterChange: (value: string) => void;
   consumerFilter: string;
@@ -38,6 +41,8 @@ export function KafkaBrowserPanel({
   onLoadMessages,
   onOpenTopicDetail,
   onDeleteTopic,
+  isTopicBookmarked,
+  onToggleTopicBookmark,
   topicFilter,
   onTopicFilterChange,
   consumerFilter,
@@ -112,6 +117,11 @@ export function KafkaBrowserPanel({
               key={topic.name}
               className={`kafka-topic-row${selectedTopic === topic.name ? " active" : ""}`}
             >
+              <BookmarkStar
+                active={isTopicBookmarked(topic.name)}
+                onToggle={() => onToggleTopicBookmark(topic.name)}
+                label={topic.name}
+              />
               <span
                 className="topic-name"
                 onClick={() => onLoadMessages(topic.name)}

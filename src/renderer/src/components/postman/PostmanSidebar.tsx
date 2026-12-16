@@ -106,17 +106,18 @@ export function PostmanSidebar({
           >
             History
           </button>
-          <button
-            type="button"
-            className="icon-btn"
-            title="Back to product picker"
-            onClick={onClose}
-          >
-            ←
-          </button>
         </div>
       </div>
 
+      <div className="product-row">
+        <button
+          type="button"
+          className="btn btn-block"
+          onClick={onClose}
+        >
+          ← Product selection
+        </button>
+      </div>
       <div className="product-row">
         <button
           type="button"

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { AvroProfile, ProtobufProfile, ThriftProfile } from "../../../../shared/types";
 import { api } from "../../api";
 import type { DecodeConfig, DecodeFormat } from "./KafkaMessageAccordion";
-import { useLocalStorageState } from "./useLocalStorageState";
+import { useLocalStorageState } from "../../useLocalStorageState";
 
 const IDENTITY = (value: string): string => value;
 

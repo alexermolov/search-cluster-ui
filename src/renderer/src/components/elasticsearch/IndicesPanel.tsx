@@ -1,7 +1,13 @@
 import { useMemo, useState } from "react";
 import type { IndexInfo } from "../../../../shared/types";
 import { api, errorMessage } from "../../api";
+import {
+  bookmarkStorageKey,
+  bookmarkedFirst,
+  useBookmarks,
+} from "../../bookmarks";
 import { useApp } from "../../store";
+import { BookmarkStar } from "../BookmarkStar";
 import { ConfirmDialog } from "../ConfirmDialog";
 import {
   ContextMenu,
@@ -59,6 +65,9 @@ export function IndicesPanel() {
   const openIndex = useApp((s) => s.openIndex);
   const activeId = useApp((s) => s.activeId);
   const refreshCluster = useApp((s) => s.refreshCluster);
+  const indexBookmarks = useBookmarks(
+    bookmarkStorageKey("es.indices", activeId),
+  );
 
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
@@ -88,8 +97,8 @@ export function IndicesPanel() {
       : indices;
     const sorted = [...filtered].sort((a, b) => compare(a, b, sortKey));
     if (sortDir === "desc") sorted.reverse();
-    return sorted;
-  }, [indices, filter, sortKey, sortDir]);
+    return bookmarkedFirst(sorted, (i) => i.name, indexBookmarks.names);
+  }, [indices, filter, sortKey, sortDir, indexBookmarks.names]);
 
   async function runAction(
     action: PendingAction & { index: IndexInfo },
@@ -196,6 +205,8 @@ export function IndicesPanel() {
             <IndexRow
               key={i.uuid || i.name}
               index={i}
+              bookmarked={indexBookmarks.isBookmarked(i.name)}
+              onToggleBookmark={() => indexBookmarks.toggleBookmark(i.name)}
               onSelect={() => openIndex(i.name)}
               onContextMenu={(e) => ctx.open(e, i)}
             />
@@ -298,16 +309,27 @@ export function IndicesPanel() {
 
 function IndexRow({
   index,
+  bookmarked,
+  onToggleBookmark,
   onSelect,
   onContextMenu,
 }: {
   index: IndexInfo;
+  bookmarked: boolean;
+  onToggleBookmark: () => void;
   onSelect: () => void;
   onContextMenu: (e: React.MouseEvent) => void;
 }) {
   return (
     <tr onClick={onSelect} onContextMenu={onContextMenu}>
-      <td className="mono">{index.name}</td>
+      <td className="mono">
+        <BookmarkStar
+          active={bookmarked}
+          onToggle={onToggleBookmark}
+          label={index.name}
+        />
+        {index.name}
+      </td>
       <td>
         <HealthBadge status={index.health} />
       </td>

@@ -1,6 +1,12 @@
 import { useMemo, useState } from "react";
 import type { PostmanCollection } from "../../../../shared/postman";
 import { countRequests } from "../../../../shared/postman";
+import {
+  bookmarkStorageKey,
+  bookmarkedFirst,
+  useBookmarks,
+} from "../../bookmarks";
+import { BookmarkStar } from "../BookmarkStar";
 import { ActionButton } from "./ActionButton";
 import { CollectionTreeNode } from "./CollectionTreeNode";
 import {
@@ -17,15 +23,26 @@ interface Props extends TreeHandlers {
 export function CollectionTree({ collections, ...handlers }: Props) {
   const [query, setQuery] = useState("");
   const [draggedNodeId, setDraggedNodeId] = useState<string | null>(null);
+  const collectionBookmarks = useBookmarks(
+    bookmarkStorageKey("postman.collections"),
+  );
   const filteredCollections = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    if (!normalized) return collections;
-    return collections.filter(
-      (collection) =>
-        collection.name.toLowerCase().includes(normalized) ||
-        collection.items.some((item) => containsMatchingNode(item, normalized)),
+    const filtered = normalized
+      ? collections.filter(
+          (collection) =>
+            collection.name.toLowerCase().includes(normalized) ||
+            collection.items.some((item) =>
+              containsMatchingNode(item, normalized),
+            ),
+        )
+      : collections;
+    return bookmarkedFirst(
+      filtered,
+      (collection) => collection.id,
+      collectionBookmarks.names,
     );
-  }, [collections, query]);
+  }, [collections, query, collectionBookmarks.names]);
 
   return (
     <div className="postman-tree">
@@ -77,6 +94,11 @@ export function CollectionTree({ collections, ...handlers }: Props) {
               setDraggedNodeId(null);
             }}
           >
+            <BookmarkStar
+              active={collectionBookmarks.isBookmarked(collection.id)}
+              onToggle={() => collectionBookmarks.toggleBookmark(collection.id)}
+              label={collection.name}
+            />
             <span className="postman-collection-mark" aria-hidden="true">
               ▣
             </span>

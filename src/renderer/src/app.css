@@ -3305,6 +3305,31 @@ button.dropdown-item {
     background: var(--bg);
 }
 
+/* ---------- Bookmarks ---------- */
+
+.bookmark-star {
+    flex-shrink: 0;
+    padding: 0 2px;
+    border: none;
+    background: none;
+    color: var(--text-dim);
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    line-height: 1;
+    border-radius: 4px;
+}
+
+.bookmark-star:hover,
+.bookmark-star.active {
+    color: var(--yellow);
+}
+
+.bookmark-star:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: 1px;
+}
+
 /* ---------- Index management ---------- */
 
 .btn-danger {

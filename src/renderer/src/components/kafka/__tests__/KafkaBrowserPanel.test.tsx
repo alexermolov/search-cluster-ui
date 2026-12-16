@@ -41,6 +41,8 @@ function renderPanel(overrides: Partial<Props> = {}) {
     onLoadMessages: vi.fn(),
     onOpenTopicDetail: vi.fn(),
     onDeleteTopic: vi.fn(),
+    isTopicBookmarked: () => false,
+    onToggleTopicBookmark: vi.fn(),
     topicFilter: "",
     onTopicFilterChange: vi.fn(),
     consumerFilter: "",
@@ -76,6 +78,15 @@ describe("KafkaBrowserPanel", () => {
     expect(props.onLoadMessages).toHaveBeenCalledWith("orders");
     fireEvent.click(screen.getAllByTitle("Topic details")[0]);
     expect(props.onOpenTopicDetail).toHaveBeenCalledWith("orders");
+  });
+
+  it("toggles a topic bookmark without loading the topic", () => {
+    const props = renderPanel();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add orders to bookmarks" }),
+    );
+    expect(props.onToggleTopicBookmark).toHaveBeenCalledWith("orders");
+    expect(props.onLoadMessages).not.toHaveBeenCalled();
   });
 
   it("filters topics through the provided callback", () => {
