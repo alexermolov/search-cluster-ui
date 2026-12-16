@@ -19,8 +19,14 @@ export interface QuerySnippet {
 }
 
 const HISTORY_KEY = "queryHistory";
-const SNIPPETS_KEY = "querySnippets";
+const LEGACY_SNIPPETS_KEY = "querySnippets";
+const SNIPPETS_KEY_PREFIX = "querySnippets:";
 const MAX_HISTORY = 50;
+
+/** Saved query collection is scoped to a connection. */
+function snippetsKey(connectionId: string): string {
+  return `${SNIPPETS_KEY_PREFIX}${connectionId}`;
+}
 
 function readJson<T>(key: string): T[] {
   try {
@@ -87,14 +93,27 @@ export function clearHistory(): void {
   }
 }
 
-export function loadSnippets(): QuerySnippet[] {
-  return readJson<QuerySnippet>(SNIPPETS_KEY);
+export function loadSnippets(connectionId: string): QuerySnippet[] {
+  const key = snippetsKey(connectionId);
+  const scoped = readJson<QuerySnippet>(key);
+  if (scoped.length > 0) return scoped;
+  // One-time migration: adopt snippets saved before they were per-connection.
+  const legacy = readJson<QuerySnippet>(LEGACY_SNIPPETS_KEY);
+  if (legacy.length === 0) return scoped;
+  writeJson(key, legacy);
+  try {
+    localStorage.removeItem(LEGACY_SNIPPETS_KEY);
+  } catch {
+    // ignore
+  }
+  return legacy;
 }
 
 export function saveSnippet(
+  connectionId: string,
   snippet: Omit<QuerySnippet, "id" | "createdAt"> & { id?: string },
 ): QuerySnippet[] {
-  const list = readJson<QuerySnippet>(SNIPPETS_KEY);
+  const list = readJson<QuerySnippet>(snippetsKey(connectionId));
   let next: QuerySnippet[];
   if (snippet.id != null) {
     const existing = list.find((s) => s.id === snippet.id);
@@ -114,12 +133,17 @@ export function saveSnippet(
     };
     next = [created, ...list];
   }
-  writeJson(SNIPPETS_KEY, next);
+  writeJson(snippetsKey(connectionId), next);
   return next;
 }
 
-export function removeSnippet(id: string): QuerySnippet[] {
-  const next = readJson<QuerySnippet>(SNIPPETS_KEY).filter((s) => s.id !== id);
-  writeJson(SNIPPETS_KEY, next);
+export function removeSnippet(
+  connectionId: string,
+  id: string,
+): QuerySnippet[] {
+  const next = readJson<QuerySnippet>(snippetsKey(connectionId)).filter(
+    (s) => s.id !== id,
+  );
+  writeJson(snippetsKey(connectionId), next);
   return next;
 }

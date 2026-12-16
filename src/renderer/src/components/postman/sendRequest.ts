@@ -27,7 +27,7 @@ import type { ScriptTestResult } from "./requestScripts";
 import { runRequestScript } from "./requestScripts";
 import {
   joinScripts,
-  recordToVariables,
+  applyScriptVariables,
   requestWithContainerSettings,
   variablesEqual,
   variablesToRecord,
@@ -42,6 +42,7 @@ export interface SendDependencies {
   collectionsRef: MutableRefObject<PostmanCollection[]>;
   selectedRef: MutableRefObject<PendingRequestRef | null>;
   globalsRef: MutableRefObject<HttpKeyValue[]>;
+  environmentsRef: MutableRefObject<PostmanEnvironment[]>;
   activeEnvironment: PostmanEnvironment | null;
   cookies: PostmanCookie[];
   setSending: (sending: boolean) => void;
@@ -76,6 +77,7 @@ export async function performSend(deps: SendDependencies): Promise<void> {
     collectionsRef,
     selectedRef,
     globalsRef,
+    environmentsRef,
     activeEnvironment,
     cookies,
     setSending,
@@ -134,11 +136,16 @@ export async function performSend(deps: SendDependencies): Promise<void> {
       ...folderPath.map((folder) => folder.preRequestScript),
       item.request.preRequestScript,
     ]);
+    // Capture what the script receives so we can apply only the keys it changed
+    // back onto the live state without clobbering concurrent user edits.
+    const globalsBefore = variablesToRecord(globalsRef.current);
+    const environmentBefore = variablesToRecord(activeEnvironment?.variables ?? []);
+    const collectionBefore = variablesToRecord(currentCollection.variables);
     const preScript = await runRequestScript(collectionPreScript, {
       request: requestForExecution,
-      globals: variablesToRecord(globalsRef.current),
-      environment: variablesToRecord(activeEnvironment?.variables ?? []),
-      collection: variablesToRecord(currentCollection.variables),
+      globals: globalsBefore,
+      environment: environmentBefore,
+      collection: collectionBefore,
       folders: folderVariableRecords,
       requestName: item.name,
       scriptType: "prerequest",
@@ -150,30 +157,49 @@ export async function performSend(deps: SendDependencies): Promise<void> {
       throw new Error(`Pre-request script failed: ${preScript.error}`);
     }
 
-    const nextGlobals = recordToVariables(globalsRef.current, preScript.globals);
+    const nextGlobals = applyScriptVariables(
+      globalsRef.current,
+      globalsBefore,
+      preScript.globals,
+    );
     if (!variablesEqual(nextGlobals, globalsRef.current)) {
       updateGlobals(nextGlobals);
     }
-    const nextEnvironmentVariables = recordToVariables(
-      activeEnvironment?.variables ?? [],
-      preScript.environment,
-    );
+
+    const liveEnvironmentVariables = activeEnvironment?.id
+      ? environmentsRef.current.find(
+          (environment) => environment.id === activeEnvironment.id,
+        )?.variables ?? []
+      : [];
+    const nextEnvironmentVariables = activeEnvironment?.id
+      ? applyScriptVariables(
+          liveEnvironmentVariables,
+          environmentBefore,
+          preScript.environment,
+        )
+      : [];
     if (
-      !variablesEqual(
-        nextEnvironmentVariables,
-        activeEnvironment?.variables ?? [],
-      )
+      activeEnvironment?.id &&
+      !variablesEqual(nextEnvironmentVariables, liveEnvironmentVariables)
     ) {
       updateEnvironmentVariables(
-        activeEnvironment?.id ?? null,
+        activeEnvironment.id,
         nextEnvironmentVariables,
       );
     }
-    const nextCollectionVariables = recordToVariables(
-      currentCollection.variables,
+
+    const liveCollectionVariables =
+      collectionsRef.current.find(
+        (collection) => collection.id === selection.collectionId,
+      )?.variables ?? [];
+    const nextCollectionVariables = applyScriptVariables(
+      liveCollectionVariables,
+      collectionBefore,
       preScript.collection,
     );
-    if (!variablesEqual(nextCollectionVariables, currentCollection.variables)) {
+    if (
+      !variablesEqual(nextCollectionVariables, liveCollectionVariables)
+    ) {
       updateCollectionVariables(
         selection.collectionId,
         nextCollectionVariables,
@@ -239,6 +265,18 @@ export async function performSend(deps: SendDependencies): Promise<void> {
       }),
     );
 
+    const liveEnvVariablesForPost = activeEnvironment?.id
+      ? environmentsRef.current.find(
+          (environment) => environment.id === activeEnvironment.id,
+        )?.variables ?? []
+      : [];
+    const liveCollectionVariablesForPost =
+      collectionsRef.current.find(
+        (collection) => collection.id === selection.collectionId,
+      )?.variables ?? [];
+    const globalsPostBefore = variablesToRecord(globalsRef.current);
+    const environmentPostBefore = variablesToRecord(liveEnvVariablesForPost);
+    const collectionPostBefore = variablesToRecord(liveCollectionVariablesForPost);
     const postScript = await runRequestScript(
       joinScripts([
         currentCollection.postResponseScript,
@@ -247,9 +285,9 @@ export async function performSend(deps: SendDependencies): Promise<void> {
       ]),
       {
         request: requestWithCookies,
-        globals: variablesToRecord(globalsRef.current),
-        environment: variablesToRecord(nextEnvironmentVariables),
-        collection: variablesToRecord(nextCollectionVariables),
+        globals: globalsPostBefore,
+        environment: environmentPostBefore,
+        collection: collectionPostBefore,
         folders: folderVariableRecords,
         response: result,
         requestName: item.name,
@@ -264,25 +302,45 @@ export async function performSend(deps: SendDependencies): Promise<void> {
     if (postScript.error) {
       throw new Error(`Post-response script failed: ${postScript.error}`);
     }
-    const finalGlobals = recordToVariables(globalsRef.current, postScript.globals);
+    const finalGlobals = applyScriptVariables(
+      globalsRef.current,
+      globalsPostBefore,
+      postScript.globals,
+    );
     if (!variablesEqual(finalGlobals, globalsRef.current)) {
       updateGlobals(finalGlobals);
     }
-    const finalEnvironmentVariables = recordToVariables(
-      nextEnvironmentVariables,
-      postScript.environment,
-    );
-    if (!variablesEqual(finalEnvironmentVariables, nextEnvironmentVariables)) {
-      updateEnvironmentVariables(
-        activeEnvironment?.id ?? null,
-        finalEnvironmentVariables,
+    if (activeEnvironment?.id) {
+      const liveEnvVariables = environmentsRef.current.find(
+        (environment) => environment.id === activeEnvironment.id,
+      )?.variables ?? [];
+      const finalEnvironmentVariables = applyScriptVariables(
+        liveEnvVariables,
+        environmentPostBefore,
+        postScript.environment,
       );
+      if (!variablesEqual(finalEnvironmentVariables, liveEnvVariables)) {
+        updateEnvironmentVariables(
+          activeEnvironment.id,
+          finalEnvironmentVariables,
+        );
+      }
     }
-    const finalCollectionVariables = recordToVariables(
-      nextCollectionVariables,
+    const finalLiveCollectionVariables =
+      collectionsRef.current.find(
+        (collection) => collection.id === selection.collectionId,
+      )?.variables ?? [];
+    const finalCollectionVariables = applyScriptVariables(
+      finalLiveCollectionVariables,
+      collectionPostBefore,
       postScript.collection,
     );
-    if (!variablesEqual(finalCollectionVariables, nextCollectionVariables)) {
+    if (
+      !variablesEqual(
+        finalCollectionVariables,
+        finalLiveCollectionVariables,
+      )
+    ) {
       updateCollectionVariables(
         selection.collectionId,
         finalCollectionVariables,

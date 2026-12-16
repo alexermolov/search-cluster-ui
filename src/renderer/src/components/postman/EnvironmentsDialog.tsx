@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { HttpKeyValue } from "../../../../shared/postman";
 import { makeKeyValue } from "../../../../shared/postman";
 import { KeyValueEditor } from "./KeyValueEditor";
-import type { PostmanEnvironment } from "./postmanStorage";
+import { createEnvironment, type PostmanEnvironment } from "./postmanStorage";
 
 interface Props {
   open: boolean;
@@ -53,14 +53,10 @@ export function EnvironmentsDialog({
   }
 
   function addEnvironment(): void {
-    const id = `env_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-    const environment = {
-      id,
-      name: "New Environment",
-      variables: [makeKeyValue("baseUrl", "")],
-    };
+    const environment = createEnvironment("New Environment");
+    environment.variables = [makeKeyValue("baseUrl", "")];
     onChange([...environments, environment]);
-    setSelectedId(id);
+    setSelectedId(environment.id);
   }
 
   function deleteEnvironment(): void {
@@ -137,6 +133,7 @@ export function EnvironmentsDialog({
                 keyPlaceholder="Variable"
                 valuePlaceholder="Value"
                 addLabel="Add variable"
+                variableMode
               />
               <label className="checkbox postman-option">
                 <input

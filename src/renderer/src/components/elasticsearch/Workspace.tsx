@@ -7,6 +7,7 @@ import { OverviewPanel } from "./OverviewPanel";
 import { QueryPanel } from "./QueryPanel";
 import { ShardsPanel } from "./ShardsPanel";
 import { SchemasPanel } from "./SchemasPanel";
+import { SnippetsPanel } from "./SnippetsPanel";
 import { SnapshotsPanel } from "./SnapshotsPanel";
 import { HealthBadge } from "../ui";
 
@@ -17,6 +18,7 @@ const TABS: Tab[] = [
   "shards",
   "snapshots",
   "schemas",
+  "snippets",
   "settings",
 ];
 
@@ -112,6 +114,7 @@ export function Workspace() {
             {tab === "shards" && <ShardsPanel />}
             {tab === "snapshots" && <SnapshotsPanel />}
             {tab === "schemas" && <SchemasPanel />}
+            {tab === "snippets" && <SnippetsPanel key={active.id} />}
             {tab === "settings" && <ClusterSettingsPanel />}
           </>
         )}

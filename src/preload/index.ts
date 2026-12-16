@@ -182,6 +182,13 @@ const api: ElectronApi = {
   getPostmanGlobals: () => ipcRenderer.invoke(IPC.PostmanGlobalsGet),
   savePostmanGlobals: (variables) =>
     ipcRenderer.invoke(IPC.PostmanGlobalsSave, variables),
+  getPostmanEnvironments: () => ipcRenderer.invoke(IPC.PostmanEnvironmentsGet),
+  savePostmanEnvironments: (environments) =>
+    ipcRenderer.invoke(IPC.PostmanEnvironmentsSave, environments),
+  getPostmanActiveEnvironmentId: () =>
+    ipcRenderer.invoke(IPC.PostmanActiveEnvironmentGet),
+  savePostmanActiveEnvironmentId: (id) =>
+    ipcRenderer.invoke(IPC.PostmanActiveEnvironmentSave, id),
   sendPostmanRequest: (request, requestId) =>
     ipcRenderer.invoke(IPC.PostmanRequestSend, request, requestId),
   copyText: (text) => ipcRenderer.invoke(IPC.PostmanCopyText, text),

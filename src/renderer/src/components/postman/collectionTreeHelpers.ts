@@ -6,8 +6,9 @@ export interface TreeHandlers {
   activeCollectionId: string | null;
   selectedRequestId: string | null;
   expanded: Set<string>;
-  onSelectCollection: (collectionId: string) => void;
+  collapsedCollections: Set<string>;
   onSelectRequest: (collectionId: string, requestId: string) => void;
+  onToggleCollection: (collectionId: string) => void;
   onToggleFolder: (folderId: string) => void;
   onAddRequest: (collectionId: string, parentId: string | null) => void;
   onAddFolder: (collectionId: string, parentId: string | null) => void;

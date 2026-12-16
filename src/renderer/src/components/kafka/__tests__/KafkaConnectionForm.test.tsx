@@ -30,6 +30,7 @@ function stored(
       passphrase: "",
     },
     timeoutMs: 15_000,
+    consumerGroupPrefix: "",
     createdAt: 0,
     updatedAt: 0,
     ...overrides,
@@ -67,6 +68,7 @@ describe("KafkaConnectionForm", () => {
       screen.getByPlaceholderText("kafka-1:9092,kafka-2:9092"),
     ).toHaveValue("localhost:9092");
     expect(screen.getByRole("spinbutton")).toHaveValue(10_000);
+    expect(screen.getByPlaceholderText("prefix-")).toHaveValue("");
   });
 
   it("prefills an existing connection", () => {
@@ -79,6 +81,11 @@ describe("KafkaConnectionForm", () => {
       screen.getByPlaceholderText("kafka-1:9092,kafka-2:9092"),
     ).toHaveValue("kafka-1:9092,kafka-2:9092");
     expect(screen.getByRole("spinbutton")).toHaveValue(15_000);
+  });
+
+  it("prefills the consumer group prefix", () => {
+    setup(stored({ consumerGroupPrefix: "prefix-" }));
+    expect(screen.getByPlaceholderText("prefix-")).toHaveValue("prefix-");
   });
 
   it("reveals SASL credentials when an auth mechanism is chosen", () => {
@@ -133,6 +140,9 @@ describe("KafkaConnectionForm", () => {
     fireEvent.change(screen.getByPlaceholderText("Local Kafka"), {
       target: { value: "Local" },
     });
+    fireEvent.change(screen.getByPlaceholderText("prefix-"), {
+      target: { value: "prefix-" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(
@@ -141,6 +151,7 @@ describe("KafkaConnectionForm", () => {
           brokers: "localhost:9092",
           auth: null,
           timeoutMs: 10_000,
+          consumerGroupPrefix: "prefix-",
         }),
       ),
     );

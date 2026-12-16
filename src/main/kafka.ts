@@ -68,6 +68,22 @@ const KAFKA_SEARCH_BATCH_YIELD_SIZE = 1_000
 // from the consumer-group listing; the prefix identifies these internal groups.
 const KAFKA_INTERNAL_GROUP_PREFIX = 'search-cluster-ui-'
 
+// Builds the ephemeral consumer-group id used by a single read request. Every
+// read gets a unique suffix so concurrent reads never rebalance against each
+// other, and the group can be safely deleted afterwards. A connection may
+// override the prefix because some clusters authorize consumers by group-name
+// ACL (for example only groups matching `prefix*` are allowed to read).
+function readConsumerGroupId(config: KafkaConnection, topic: string): string {
+  const connectionId = 'id' in config && config.id ? config.id : 'draft'
+  const custom = config.consumerGroupPrefix?.trim()
+  const prefix = custom
+    ? custom.endsWith('-')
+      ? custom
+      : `${custom}-`
+    : KAFKA_INTERNAL_GROUP_PREFIX
+  return `${prefix}${connectionId.slice(0, 8)}-${hashString(topic)}-${randomUUID()}`
+}
+
 function hashString(input: string): string {
   return createHash('sha256').update(input).digest('hex').slice(0, 8)
 }
@@ -875,8 +891,7 @@ export async function fetchKafkaMessages(
 
   const client = cache.get(config)
   const admin = await client.admin()
-  const connectionId = ('id' in config && config.id) ? config.id : 'draft'
-  const groupId = `${KAFKA_INTERNAL_GROUP_PREFIX}${connectionId.slice(0, 8)}-${hashString(topic)}-${randomUUID()}`
+  const groupId = readConsumerGroupId(config, topic)
   let consumer: Consumer | undefined
 
   try {
@@ -1128,8 +1143,7 @@ export async function searchKafkaMessages(
 
     const client = cache.get(config)
     const admin = await client.admin()
-    const connectionId = ('id' in config && config.id) ? config.id : 'draft'
-    const groupId = `${KAFKA_INTERNAL_GROUP_PREFIX}${connectionId.slice(0, 8)}-${hashString(normalizedTopic)}-${randomUUID()}`
+    const groupId = readConsumerGroupId(config, normalizedTopic)
     let consumer: Consumer | undefined
 
     try {

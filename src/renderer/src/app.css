@@ -2330,7 +2330,8 @@ textarea.input {
 .indices,
 .overview,
 .shards,
-.snapshots {
+.snapshots,
+.snippets-panel {
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -2340,8 +2341,28 @@ textarea.input {
 .indices .toolbar,
 .overview .toolbar,
 .shards .toolbar,
-.snapshots .toolbar {
+.snapshots .toolbar,
+.snippets-panel .toolbar {
     flex-shrink: 0;
+}
+
+/* ---------- Saved query snippets ---------- */
+
+.snippet-actions {
+    display: inline-flex;
+    gap: 4px;
+}
+
+/* Keep the preview column from stretching the table: clip long bodies. */
+.snippets-panel .table td:nth-child(3) {
+    max-width: 420px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.snippet-modal {
+    width: min(760px, 92vw);
 }
 
 /* ---------- Query / docs ---------- */
@@ -2564,6 +2585,12 @@ textarea.input {
     font-size: 11px;
     text-transform: uppercase;
     letter-spacing: 0.05em;
+    color: var(--text-dim);
+}
+
+.field-hint {
+    font-size: 11px;
+    line-height: 1.4;
     color: var(--text-dim);
 }
 
@@ -4728,12 +4755,36 @@ button.dropdown-item {
     border-radius: var(--radius);
     background: var(--bg-elevated);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-    pointer-events: none;
+    /* Interactive: the header exposes an Edit action for stored variables. */
+    pointer-events: auto;
+}
+
+.postman-variable-tooltip-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
 }
 
 .postman-variable-tooltip-name {
     font-family: var(--mono);
     font-size: 11px;
+    color: var(--accent);
+}
+
+.postman-variable-tooltip-edit {
+    margin-left: auto;
+    padding: 1px 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 10px;
+    line-height: 1.5;
+    cursor: pointer;
+}
+
+.postman-variable-tooltip-edit:hover {
+    border-color: var(--accent);
     color: var(--accent);
 }
 
@@ -4869,6 +4920,12 @@ button.dropdown-item {
 
 .postman-body-language {
     min-width: 90px;
+}
+
+.postman-body-source-hint {
+    font-size: 11px;
+    color: var(--text-dim);
+    white-space: nowrap;
 }
 
 .postman-graphql .field textarea {
@@ -5184,6 +5241,26 @@ button.dropdown-item {
     gap: 10px;
 }
 
+.postman-raw-tab {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.postman-raw-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.postman-raw-head h4 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--text-dim);
+}
+
 .postman-response-image {
     max-width: 100%;
     border: 1px solid var(--border-soft);
@@ -5342,6 +5419,32 @@ button.dropdown-item {
 .postman-variables-hint {
     margin: 0;
     font-size: 11px;
+}
+
+.postman-variables-warning {
+    margin: 0;
+    font-size: 11px;
+    color: var(--warning, #d9a441);
+}
+
+/* Variables mode: extra column for the secret toggle. */
+.postman-kv-editor--vars .postman-kv-head,
+.postman-kv-editor--vars .postman-kv-row {
+    grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1.4fr) 24px 28px;
+}
+
+.postman-kv-secret {
+    justify-self: center;
+    opacity: 0.55;
+    font-size: 12px;
+}
+
+.postman-kv-secret.is-secret {
+    opacity: 1;
+}
+
+.postman-kv-row--duplicate .input {
+    border-color: var(--warning, #d9a441);
 }
 
 .postman-variables-modal code {

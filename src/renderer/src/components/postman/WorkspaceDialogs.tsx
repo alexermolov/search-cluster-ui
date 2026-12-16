@@ -65,7 +65,8 @@ export interface WorkspaceDialogsProps {
 
   variablesOpen: boolean;
   globals: HttpKeyValue[];
-  variableCollection: PostmanCollection | null;
+  variableCollectionId: string | null;
+  onSelectVariableCollection: (id: string) => void;
   onGlobalsChange: (next: HttpKeyValue[]) => void;
   onCollectionChange: (items: HttpKeyValue[]) => void;
   onCloseVariables: () => void;
@@ -104,7 +105,8 @@ export function WorkspaceDialogs(props: WorkspaceDialogsProps) {
     onImportCurl,
     variablesOpen,
     globals,
-    variableCollection,
+    variableCollectionId,
+    onSelectVariableCollection,
     onGlobalsChange,
     onCollectionChange,
     onCloseVariables,
@@ -174,9 +176,11 @@ export function WorkspaceDialogs(props: WorkspaceDialogsProps) {
       <VariablesDialog
         open={variablesOpen}
         globals={globals}
-        collection={variableCollection}
+        collections={collections}
+        collectionId={variableCollectionId}
         onGlobalsChange={onGlobalsChange}
         onCollectionChange={onCollectionChange}
+        onSelectCollection={onSelectVariableCollection}
         onClose={onCloseVariables}
       />
       {prompt !== null && (

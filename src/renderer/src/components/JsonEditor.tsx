@@ -23,6 +23,12 @@ import {
 
 type EditorLanguage = "json" | "graphql" | "text";
 
+/**
+ * Grace period before a hover tooltip closes. The popup is interactive, so the
+ * pointer needs time to travel from the editor onto the Edit button.
+ */
+const HOVER_DISMISS_DELAY_MS = 450;
+
 interface Props {
   value: string;
   onChange: (v: string) => void;
@@ -37,6 +43,7 @@ interface Props {
   className?: string;
   style?: React.CSSProperties;
   variableScope?: PostmanVariableScope;
+  onEditVariable?: (name: string) => void;
 }
 
 /**
@@ -55,6 +62,7 @@ export function JsonEditor({
   className,
   style,
   variableScope,
+  onEditVariable,
 }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -67,6 +75,7 @@ export function JsonEditor({
     start: number;
     tip: VariableTip;
   } | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
 
   // Keep latest callbacks in refs so the editor is not rebuilt on every change.
   const onChangeRef = useRef(onChange);
@@ -77,6 +86,28 @@ export function JsonEditor({
   completionsRef.current = completions;
   const variableScopeRef = useRef(variableScope);
   variableScopeRef.current = variableScope;
+  const onEditVariableRef = useRef(onEditVariable);
+  onEditVariableRef.current = onEditVariable;
+
+  // The tooltip is interactive, so leaving the editor must not dismiss it
+  // instantly: the pointer needs a moment to travel onto the Edit button.
+  const dismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function cancelDismiss(): void {
+    if (dismissTimer.current === null) return;
+    clearTimeout(dismissTimer.current);
+    dismissTimer.current = null;
+  }
+
+  function scheduleDismiss(): void {
+    cancelDismiss();
+    dismissTimer.current = setTimeout(() => {
+      dismissTimer.current = null;
+      setHover(null);
+    }, HOVER_DISMISS_DELAY_MS);
+  }
+
+  useEffect(() => cancelDismiss, []);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -130,6 +161,8 @@ export function JsonEditor({
         }),
         EditorView.domEventHandlers({
           mousemove(event, editorView) {
+            // The pointer is back over the text, so any pending dismiss is obsolete.
+            cancelDismiss();
             const scope = variableScopeRef.current;
             const pos = editorView.posAtCoords({
               x: event.clientX,
@@ -160,7 +193,7 @@ export function JsonEditor({
                 ? previous
                 : {
                     left: coords.left,
-                    top: coords.bottom + 4,
+                    top: coords.bottom + 2,
                     start,
                     tip: {
                       name: token.name,
@@ -170,8 +203,12 @@ export function JsonEditor({
                   },
             );
           },
-          mouseleave() {
-            setHover(null);
+          mouseout(event) {
+            const related = event.relatedTarget as Node | null;
+            if (related && tooltipRef.current && tooltipRef.current.contains(related)) {
+              return;
+            }
+            scheduleDismiss();
           },
         }),
         Prec.highest(
@@ -229,10 +266,22 @@ export function JsonEditor({
       />
       {hover !== null && (
         <VariableTooltip
+          ref={tooltipRef}
           tip={hover.tip}
           left={hover.left}
           top={hover.top}
           onDismiss={() => setHover(null)}
+          onHoverStart={cancelDismiss}
+          onHoverEnd={scheduleDismiss}
+          onEdit={
+            onEditVariable && !hover.tip.dynamic
+              ? () => {
+                  cancelDismiss();
+                  setHover(null);
+                  onEditVariable(hover.tip.name);
+                }
+              : undefined
+          }
         />
       )}
     </>

@@ -9,9 +9,11 @@ import { KeyValueEditor } from "./KeyValueEditor";
 interface Props {
   open: boolean;
   globals: HttpKeyValue[];
-  collection: PostmanCollection | null;
+  collections: PostmanCollection[];
+  collectionId: string | null;
   onGlobalsChange: (items: HttpKeyValue[]) => void;
   onCollectionChange: (items: HttpKeyValue[]) => void;
+  onSelectCollection: (id: string) => void;
   onClose: () => void;
 }
 
@@ -21,14 +23,18 @@ const DYNAMIC_EXAMPLES = DYNAMIC_VARIABLES.slice(0, 8)
 
 /**
  * Editor for the two variable scopes supported by the request resolver:
- * application-wide globals and the active collection's own variables.
+ * application-wide globals and a collection's own variables. The collection is
+ * selectable so variables added from a collection's own details dialog can
+ * always be reviewed here, even when that collection is not the active one.
  */
 export function VariablesDialog({
   open,
   globals,
-  collection,
+  collections,
+  collectionId,
   onGlobalsChange,
   onCollectionChange,
+  onSelectCollection,
   onClose,
 }: Props) {
   useEffect(() => {
@@ -41,6 +47,9 @@ export function VariablesDialog({
   }, [open, onClose]);
 
   if (!open) return null;
+
+  const collection =
+    collections.find((candidate) => candidate.id === collectionId) ?? null;
 
   return (
     <div
@@ -72,26 +81,46 @@ export function VariablesDialog({
             />
           </section>
 
-          {collection !== null && (
+          {collections.length > 0 ? (
             <section className="postman-variables-section">
-              <h3>Collection variables · {collection.name}</h3>
-              <p className="muted postman-variables-hint">
-                Available to requests in this collection and override globals
-                with the same name.
-              </p>
-              <KeyValueEditor
-                items={collection.variables}
-                onChange={onCollectionChange}
-                keyPlaceholder="Name"
-                valuePlaceholder="Value"
-                addLabel="Add collection variable"
-              />
+              <h3>Collection variables</h3>
+              <div className="postman-environment-toolbar">
+                <select
+                  className="input"
+                  aria-label="Collection whose variables are shown"
+                  value={collection?.id ?? ""}
+                  onChange={(event) => onSelectCollection(event.target.value)}
+                >
+                  {collections.map((candidate) => (
+                    <option key={candidate.id} value={candidate.id}>
+                      {candidate.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {collection !== null ? (
+                <>
+                  <p className="muted postman-variables-hint">
+                    Available to requests in this collection and override
+                    globals with the same name.
+                  </p>
+                  <KeyValueEditor
+                    items={collection.variables}
+                    onChange={onCollectionChange}
+                    keyPlaceholder="Name"
+                    valuePlaceholder="Value"
+                    addLabel="Add collection variable"
+                  />
+                </>
+              ) : (
+                <p className="muted postman-variables-hint">
+                  Select a collection to edit its collection variables.
+                </p>
+              )}
             </section>
-          )}
-
-          {collection === null && (
+          ) : (
             <p className="muted postman-variables-hint">
-              Select a collection to edit its collection variables.
+              Create a collection to add collection variables.
             </p>
           )}
         </div>

@@ -23,6 +23,9 @@ export interface KafkaConnectionInput {
   auth: KafkaAuthConfig | null
   tls: KafkaTlsConfig
   timeoutMs: number
+  // Optional prefix for the temporary consumer groups used by read-only
+  // fetches. Clusters that authorize consumers by group-name ACL need it.
+  consumerGroupPrefix?: string
 }
 
 export interface StoredKafkaConnection extends Omit<KafkaConnectionInput, 'id'> {

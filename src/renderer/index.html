@@ -3,9 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="color-scheme" content="dark" />
+    <!--
+      worker-src blob: is required for the Postman script runner, which builds
+      its worker from a Blob URL. Blob workers inherit this document's CSP, so
+      'unsafe-eval' is needed for the `new Function` used to execute user scripts.
+    -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'"
+      content="default-src 'self'; script-src 'self' 'unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'"
     />
     <title>Search Cluster UI</title>
   </head>

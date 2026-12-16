@@ -14,6 +14,7 @@ import {
   findNode,
   findRequestInCollections,
   findRequestItem,
+  findVariableSource,
   flattenRequests,
   insertNode,
   makeFolder,
@@ -48,16 +49,17 @@ import {
 } from "./WorkspaceDialogs";
 import {
   clearHistory,
-  loadActiveEnvironmentId,
+  clearLegacyEnvironmentState,
   loadCookies,
-  loadEnvironments,
   loadHistory,
   loadLayout,
+  loadLegacyActiveEnvironmentId,
+  loadLegacyEnvironments,
+  loadTreeState,
   removeHistoryEntry,
-  saveActiveEnvironmentId,
   saveCookies,
-  saveEnvironments,
   saveLayout,
+  saveTreeState,
   type PostmanCookie,
   type PostmanEnvironment,
   type PostmanHistoryEntry,
@@ -89,7 +91,14 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     null,
   );
   const [selected, setSelected] = useState<PendingRequestRef | null>(null);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [initialTreeState] = useState(loadTreeState);
+  const [expanded, setExpanded] = useState<Set<string>>(
+    () => new Set(initialTreeState.expandedFolders ?? []),
+  );
+  const [collapsedCollections, setCollapsedCollections] = useState<Set<string>>(
+    () => new Set(initialTreeState.collapsedCollections ?? []),
+  );
+  const [treeReady, setTreeReady] = useState(false);
   const [response, setResponse] = useState<HttpResponseData | null>(null);
   const [sentRequest, setSentRequest] = useState<HttpRequestDef | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -104,16 +113,17 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const [curlFormat, setCurlFormat] = useState<CurlFormat>("windows");
   const [wsOpen, setWsOpen] = useState(false);
   const [variablesOpen, setVariablesOpen] = useState(false);
+  const [variablesCollectionId, setVariablesCollectionId] = useState<
+    string | null
+  >(null);
   const [environmentsOpen, setEnvironmentsOpen] = useState(false);
   const [cookiesOpen, setCookiesOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [containerEditor, setContainerEditor] =
     useState<ContainerEditorState | null>(null);
-  const [environments, setEnvironments] = useState<PostmanEnvironment[]>(() =>
-    loadEnvironments(),
-  );
+  const [environments, setEnvironments] = useState<PostmanEnvironment[]>([]);
   const [activeEnvironmentId, setActiveEnvironmentId] = useState<string | null>(
-    () => loadActiveEnvironmentId(),
+    null,
   );
   const [cookies, setCookies] = useState<PostmanCookie[]>(() => loadCookies());
   const [history, setHistory] = useState<PostmanHistoryEntry[]>(() =>
@@ -143,8 +153,14 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const globalsRef = useRef<HttpKeyValue[]>([]);
   const globalsDirty = useRef(false);
   const globalsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const environmentsRef = useRef<PostmanEnvironment[]>([]);
+  const environmentsDirty = useRef(false);
+  const environmentsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
 
   globalsRef.current = globals;
+  environmentsRef.current = environments;
 
   selectedRef.current = selected;
 
@@ -165,6 +181,15 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
       : null;
 
   const variableCollection = selectedCollection ?? activeCollection;
+  // The Variables dialog can target any collection, not just the active one,
+  // so collection variables added elsewhere (e.g. the collection details
+  // dialog) can still be reviewed. Fall back to the request's collection when
+  // the stored selection no longer exists.
+  const variablesTargetCollectionId =
+    variablesCollectionId !== null &&
+    collections.some((collection) => collection.id === variablesCollectionId)
+      ? variablesCollectionId
+      : variableCollection?.id ?? null;
   const selectedFolderPath =
     selectedItem !== null && selectedCollection !== null
       ? findParentFolders(selectedCollection.items, selectedItem.id) ?? []
@@ -275,13 +300,44 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     items: HttpKeyValue[],
   ): void {
     if (environmentId === null) return;
-    const next = environments.map((environment) =>
+    const next = environmentsRef.current.map((environment) =>
       environment.id === environmentId
         ? { ...environment, variables: items }
         : environment,
     );
+    commitEnvironments(next);
+  }
+
+  function flushEnvironments(): void {
+    if (!environmentsDirty.current) return;
+    environmentsDirty.current = false;
+    void api.savePostmanEnvironments(environmentsRef.current).catch((error) => {
+      addToast(
+        `Failed to save environments: ${errorMessage(error)}`,
+        "error",
+      );
+    });
+  }
+
+  function commitEnvironments(next: PostmanEnvironment[]): void {
+    environmentsRef.current = next;
+    environmentsDirty.current = true;
     setEnvironments(next);
-    saveEnvironments(next);
+    if (environmentsSaveTimer.current) clearTimeout(environmentsSaveTimer.current);
+    environmentsSaveTimer.current = setTimeout(() => {
+      environmentsSaveTimer.current = null;
+      flushEnvironments();
+    }, SAVE_DEBOUNCE_MS);
+  }
+
+  function changeActiveEnvironment(id: string | null): void {
+    setActiveEnvironmentId(id);
+    void api.savePostmanActiveEnvironmentId(id).catch((error) => {
+      addToast(
+        `Failed to save active environment: ${errorMessage(error)}`,
+        "error",
+      );
+    });
   }
 
   useEffect(() => {
@@ -292,29 +348,54 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         if (cancelled) return;
         collectionsRef.current = list;
         setCollections(list);
-        setExpanded((previous) => {
-          const next = new Set(previous);
-          for (const id of allFolderIds(list)) next.add(id);
-          return next;
-        });
 
         const last = readLastSelection();
         const restored = last
           ? findRequestInCollections(list, last.requestId)
           : null;
+        let targetCollectionId: string | null = null;
+        let targetRequestId: string | null = null;
         if (restored) {
+          targetCollectionId = restored.collection.id;
+          targetRequestId = restored.item.id;
           setActiveCollectionId(restored.collection.id);
           setSelected({
             collectionId: restored.collection.id,
             requestId: restored.item.id,
           });
         } else if (list.length > 0) {
+          targetCollectionId = list[0].id;
           setActiveCollectionId(list[0].id);
           const first = flattenRequests(list[0].items)[0];
           if (first) {
+            targetRequestId = first.id;
             setSelected({ collectionId: list[0].id, requestId: first.id });
           }
         }
+
+        // First launch without saved tree state: reveal only the selection and
+        // collapse the other collections so the sidebar stays compact.
+        const hasSavedTreeState =
+          initialTreeState.expandedFolders !== undefined ||
+          initialTreeState.collapsedCollections !== undefined;
+        if (!hasSavedTreeState) {
+          const target =
+            list.find((collection) => collection.id === targetCollectionId) ??
+            null;
+          const folderPath =
+            target && targetRequestId
+              ? findParentFolders(target.items, targetRequestId) ?? []
+              : [];
+          setExpanded(new Set(folderPath.map((folder) => folder.id)));
+          setCollapsedCollections(
+            new Set(
+              list
+                .filter((collection) => collection.id !== targetCollectionId)
+                .map((collection) => collection.id),
+            ),
+          );
+        }
+        setTreeReady(true);
       } catch (error) {
         addToast(
           `Failed to load Postman collections: ${errorMessage(error)}`,
@@ -350,6 +431,37 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        let list = await api.getPostmanEnvironments();
+        let activeId = await api.getPostmanActiveEnvironmentId();
+        if (cancelled) return;
+        // One-time migration from the earlier localStorage storage.
+        const legacy = loadLegacyEnvironments();
+        if (list.length === 0 && legacy.length > 0) {
+          list = legacy;
+          activeId = loadLegacyActiveEnvironmentId();
+          void api.savePostmanEnvironments(list).catch(() => undefined);
+          void api.savePostmanActiveEnvironmentId(activeId).catch(() => undefined);
+        }
+        if (legacy.length > 0) clearLegacyEnvironmentState();
+        environmentsRef.current = list;
+        setEnvironments(list);
+        setActiveEnvironmentId(activeId);
+      } catch (error) {
+        addToast(
+          `Failed to load environments: ${errorMessage(error)}`,
+          "error",
+        );
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Persist any debounced edits when the mode is closed.
   useEffect(() => {
     const timers = saveTimers.current;
@@ -369,8 +481,22 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
       if (globalsSaveTimer.current) clearTimeout(globalsSaveTimer.current);
       globalsSaveTimer.current = null;
       flushGlobals();
+      if (environmentsSaveTimer.current)
+        clearTimeout(environmentsSaveTimer.current);
+      environmentsSaveTimer.current = null;
+      flushEnvironments();
     };
   }, []);
+
+  // Remember which folders/collections were open so the sidebar restores the
+  // same position the next time the workspace is opened.
+  useEffect(() => {
+    if (!treeReady) return;
+    saveTreeState({
+      expandedFolders: [...expanded],
+      collapsedCollections: [...collapsedCollections],
+    });
+  }, [treeReady, expanded, collapsedCollections]);
 
   /**************************************************************************
    * Selection helpers
@@ -399,6 +525,27 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
 
   function selectRequest(collectionId: string, requestId: string): void {
     cancelSend();
+    // Keep the newly selected request visible in the tree.
+    const collection = collectionsRef.current.find(
+      (candidate) => candidate.id === collectionId,
+    );
+    if (collection) {
+      const folderPath = findParentFolders(collection.items, requestId) ?? [];
+      if (folderPath.length > 0) {
+        setExpanded((previous) => {
+          let changed = false;
+          const next = new Set(previous);
+          for (const folder of folderPath) {
+            if (!next.has(folder.id)) {
+              next.add(folder.id);
+              changed = true;
+            }
+          }
+          return changed ? next : previous;
+        });
+      }
+    }
+    expandCollection(collectionId);
     setActiveCollectionId(collectionId);
     setSelected({ collectionId, requestId });
     setResponse(null);
@@ -410,20 +557,22 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     writeLastSelection({ collectionId, requestId });
   }
 
-  function selectCollection(collectionId: string): void {
-    setActiveCollectionId(collectionId);
-    const collection = collectionsRef.current.find(
-      (candidate) => candidate.id === collectionId,
-    );
-    const stillValid =
-      selected !== null &&
-      selected.collectionId === collectionId &&
-      collection !== undefined &&
-      findRequestItem(collection.items, selected.requestId) !== null;
-    if (stillValid) return;
-    const first = collection ? flattenRequests(collection.items)[0] : null;
-    if (first) selectRequest(collectionId, first.id);
-    else clearSelection();
+  function toggleCollection(collectionId: string): void {
+    setCollapsedCollections((previous) => {
+      const next = new Set(previous);
+      if (next.has(collectionId)) next.delete(collectionId);
+      else next.add(collectionId);
+      return next;
+    });
+  }
+
+  function expandCollection(collectionId: string): void {
+    setCollapsedCollections((previous) => {
+      if (!previous.has(collectionId)) return previous;
+      const next = new Set(previous);
+      next.delete(collectionId);
+      return next;
+    });
   }
 
   function toggleFolder(folderId: string): void {
@@ -515,6 +664,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
       if (parentId !== null) next.add(parentId);
       return next;
     });
+    expandCollection(collectionId);
   }
 
   function newRequest(): void {
@@ -559,6 +709,38 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
 
   function editContainer(collectionId: string, nodeId: string | null): void {
     setContainerEditor({ collectionId, nodeId });
+  }
+
+  /**
+   * Open the editor that owns `name` so a `{{placeholder}}` can be changed
+   * without hunting through the sidebar. Request-local variables have no
+   * dedicated editor, so they are ignored.
+   */
+  function editVariable(name: string): void {
+    const found = findVariableSource(variableScope, name);
+    if (found === undefined) return;
+    switch (found.source) {
+      case "global":
+      case "collection":
+        setVariablesCollectionId(variableCollection?.id ?? null);
+        setVariablesOpen(true);
+        return;
+      case "environment":
+        setEnvironmentsOpen(true);
+        return;
+      case "folder": {
+        const folder =
+          found.folderIndex === undefined
+            ? undefined
+            : selectedFolderPath[found.folderIndex];
+        if (folder !== undefined && selectedCollection !== null) {
+          editContainer(selectedCollection.id, folder.id);
+        }
+        return;
+      }
+      default:
+        return;
+    }
   }
 
   function saveContainer(
@@ -609,6 +791,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
       items: duplicated.nodes,
       updatedAt: Date.now(),
     });
+    expandCollection(collectionId);
     if (duplicated.duplicate.kind === "folder") {
       const ids: string[] = [];
       collectFolderIds([duplicated.duplicate], ids);
@@ -671,6 +854,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     if (parentId !== null) {
       setExpanded((previous) => new Set(previous).add(parentId));
     }
+    expandCollection(targetCollectionId);
   }
 
   function promptRenameNode(collectionId: string, nodeId: string): void {
@@ -929,6 +1113,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
       collectionsRef,
       selectedRef,
       globalsRef,
+      environmentsRef,
       activeEnvironment,
       cookies,
       setSending,
@@ -1022,16 +1207,20 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
           activeCollectionId={activeCollectionId}
           selectedRequestId={selected?.requestId ?? null}
           expanded={expanded}
+          collapsedCollections={collapsedCollections}
           onClose={onClose}
-          onOpenVariables={() => setVariablesOpen(true)}
+          onOpenVariables={() => {
+            setVariablesCollectionId(variableCollection?.id ?? null);
+            setVariablesOpen(true);
+          }}
           onOpenEnvironments={() => setEnvironmentsOpen(true)}
           onOpenCookies={() => setCookiesOpen(true)}
           onOpenHistory={() => setHistoryOpen(true)}
           onNewRequest={newRequest}
           onNewCollection={newCollection}
           onImportCollections={() => void importCollections()}
-          onSelectCollection={selectCollection}
           onSelectRequest={selectRequest}
+          onToggleCollection={toggleCollection}
           onToggleFolder={toggleFolder}
           onAddRequest={addRequest}
           onAddFolder={addFolder}
@@ -1063,10 +1252,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
             activeEnvironmentId={activeEnvironmentId}
             hasSelectedRequest={selectedItem !== null}
             curlFormat={curlFormat}
-            onEnvironmentChange={(id) => {
-              setActiveEnvironmentId(id);
-              saveActiveEnvironmentId(id);
-            }}
+            onEnvironmentChange={(id) => changeActiveEnvironment(id)}
             onOpenCurl={() => setCurlOpen(true)}
             onOpenWebSocket={() => setWsOpen(true)}
             onRenameSelected={promptRenameSelected}
@@ -1102,6 +1288,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
                 onSaveCode={(language) => void saveCode(language)}
                 curlFormat={curlFormat}
                 onCurlFormatChange={setCurlFormat}
+                onEditVariable={editVariable}
               />
               <ResizeHandle
                 orientation="horizontal"
@@ -1155,14 +1342,8 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         environmentsOpen={environmentsOpen}
         environments={environments}
         activeEnvironmentId={activeEnvironmentId}
-        onEnvironmentsChange={(next) => {
-          setEnvironments(next);
-          saveEnvironments(next);
-        }}
-        onActiveEnvironmentChange={(id) => {
-          setActiveEnvironmentId(id);
-          saveActiveEnvironmentId(id);
-        }}
+        onEnvironmentsChange={(next) => commitEnvironments(next)}
+        onActiveEnvironmentChange={(id) => changeActiveEnvironment(id)}
         onCloseEnvironments={() => setEnvironmentsOpen(false)}
         containerEditor={containerEditor}
         collections={collections}
@@ -1204,11 +1385,13 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         onImportCurl={importCurl}
         variablesOpen={variablesOpen}
         globals={globals}
-        variableCollection={variableCollection}
+        variableCollectionId={variablesTargetCollectionId}
+        onSelectVariableCollection={setVariablesCollectionId}
         onGlobalsChange={updateGlobals}
         onCollectionChange={(items) => {
-          const collection = selectedCollection ?? activeCollection;
-          if (collection) updateCollectionVariables(collection.id, items);
+          if (variablesTargetCollectionId !== null) {
+            updateCollectionVariables(variablesTargetCollectionId, items);
+          }
         }}
         onCloseVariables={() => setVariablesOpen(false)}
         prompt={prompt}

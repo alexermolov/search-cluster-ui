@@ -115,28 +115,66 @@ export function variablesToRecord(items: HttpKeyValue[]): Record<string, string>
     string
   >;
   for (const item of items) {
-    if (item.enabled && item.key) result[item.key] = item.value;
+    const key = item.key.trim();
+    if (item.enabled && key) result[key] = item.value;
   }
   return result;
 }
 
-export function recordToVariables(
+/**
+ * Apply the result of a request script back onto the live variable list.
+ *
+ * The script received a `before` snapshot and returned an `after` record. Only
+ * keys the script actually changed/added/removed are written, so concurrent
+ * user edits made while the request was in flight are preserved instead of
+ * being overwritten by a stale snapshot.
+ */
+export function applyScriptVariables(
   current: HttpKeyValue[],
-  next: Record<string, string>,
+  before: Record<string, string>,
+  after: Record<string, string>,
 ): HttpKeyValue[] {
-  const original = variablesToRecord(current);
-  const result = current.flatMap((item) => {
-    if (!item.enabled) return [item];
-    if (!Object.prototype.hasOwnProperty.call(next, item.key)) return [];
-    if (next[item.key] === item.value) return [item];
-    return [{ ...item, value: next[item.key] }];
-  });
-  for (const [key, value] of Object.entries(next)) {
-    if (!Object.prototype.hasOwnProperty.call(original, key)) {
+  const result = [...current];
+
+  for (const [rawKey, value] of Object.entries(after)) {
+    const key = rawKey.trim();
+    if (key === "") continue;
+    if (before[rawKey] === value) continue;
+    const index = result.findIndex(
+      (item) => item.enabled && item.key.trim() === key,
+    );
+    if (index === -1) {
       result.push(makeKeyValue(key, value));
+    } else {
+      result[index] = { ...result[index], value };
     }
   }
+
+  for (const rawKey of Object.keys(before)) {
+    if (Object.prototype.hasOwnProperty.call(after, rawKey)) continue;
+    const key = rawKey.trim();
+    if (key === "") continue;
+    for (let index = result.length - 1; index >= 0; index -= 1) {
+      const item = result[index];
+      if (item.enabled && item.key.trim() === key) result.splice(index, 1);
+    }
+  }
+
   return result;
+}
+
+/** Enabled keys that appear more than once (case-sensitive, trimmed). */
+export function duplicateVariableKeys(items: HttpKeyValue[]): Set<string> {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const item of items) {
+    if (!item.enabled) continue;
+    const key = item.key.trim();
+    if (key === "") continue;
+    if (seen.has(key)) duplicates.add(key);
+    else seen.add(key);
+  }
+  return duplicates;
 }
 
 export function variablesEqual(

@@ -238,6 +238,7 @@ export function CollectionSettingsDialog({
               keyPlaceholder="Name"
               valuePlaceholder="Value"
               addLabel="Add variable"
+              variableMode
             />
           </div>
           <label className="field">

@@ -28,14 +28,27 @@ export interface HttpKeyValue {
   value: string
   enabled: boolean
   description?: string
+  /**
+   * Variable secretness. `secret` values are masked in the editor while still
+   * resolving normally in requests; ignored for headers/params.
+   */
+  type?: 'default' | 'secret'
 }
 
+/**
+ * Request body.
+ *
+ * `source` keeps the body the user actually authored. Switching the body type
+ * always converts from that original instead of from a previous conversion, so
+ * `raw → GraphQL → form-data` converts the raw body and `raw → GraphQL → raw`
+ * restores the original text. It is never sent and never exported.
+ */
 export type HttpBody =
-  | { mode: 'none' }
-  | { mode: 'raw'; content: string; language: HttpBodyLanguage }
-  | { mode: 'urlencoded'; items: HttpKeyValue[] }
-  | { mode: 'formdata'; items: HttpKeyValue[] }
-  | { mode: 'graphql'; query: string; variables: string }
+  | { mode: 'none'; previous?: HttpBody }
+  | { mode: 'raw'; content: string; language: HttpBodyLanguage; source?: HttpBody }
+  | { mode: 'urlencoded'; items: HttpKeyValue[]; source?: HttpBody }
+  | { mode: 'formdata'; items: HttpKeyValue[]; source?: HttpBody }
+  | { mode: 'graphql'; query: string; variables: string; source?: HttpBody }
 
 export type HttpAuth =
   | { mode: 'inherit' }
@@ -85,6 +98,13 @@ export interface CollectionRequestItem {
 }
 
 export type CollectionNode = CollectionFolder | CollectionRequestItem
+
+/** A named set of variables that can be activated to override lower scopes. */
+export interface PostmanEnvironment {
+  id: string
+  name: string
+  variables: HttpKeyValue[]
+}
 
 export interface PostmanCollection {
   id: string
@@ -164,6 +184,29 @@ export function makeKeyValue(
   description?: string,
 ): HttpKeyValue {
   return { id: newPostmanId('kv'), key, value, enabled, description }
+}
+
+/** Runtime shape check shared by persistence and the renderer's storage helpers. */
+export function isPostmanKeyValue(value: unknown): value is HttpKeyValue {
+  if (typeof value !== 'object' || value === null) return false
+  const candidate = value as Partial<HttpKeyValue>
+  return (
+    typeof candidate.id === 'string' &&
+    typeof candidate.key === 'string' &&
+    typeof candidate.value === 'string' &&
+    typeof candidate.enabled === 'boolean'
+  )
+}
+
+/** Runtime shape check for a persisted environment definition. */
+export function isPostmanEnvironment(value: unknown): value is PostmanEnvironment {
+  if (typeof value !== 'object' || value === null) return false
+  const candidate = value as Partial<PostmanEnvironment>
+  return (
+    typeof candidate.id === 'string' &&
+    typeof candidate.name === 'string' &&
+    Array.isArray(candidate.variables)
+  )
 }
 
 export function emptyHttpRequest(): HttpRequestDef {
@@ -590,6 +633,46 @@ export function previewVariable(
     value: resolveVariables(raw, scope, { dynamic: false }).text,
     dynamic: false,
   }
+}
+
+/** Where a resolved variable value originates. */
+export type VariableSource =
+  | 'dynamic'
+  | 'local'
+  | 'environment'
+  | 'collection'
+  | 'folder'
+  | 'global'
+  | undefined
+
+/**
+ * Determine which scope defines a variable so the UI can open the right editor.
+ * Returns the source name and, for folders, the 0-based index (outermost = 0).
+ */
+export function findVariableSource(
+  scope: PostmanVariableScope,
+  name: string,
+): { source: VariableSource; folderIndex?: number } | undefined {
+  const trimmed = name.trim()
+  if (trimmed === '') return undefined
+  if (DYNAMIC_VARIABLE_SET.has(trimmed)) return { source: 'dynamic' }
+
+  const findIn = (items: HttpKeyValue[] | undefined): boolean => {
+    for (const item of items ?? []) {
+      if (item.enabled && item.key.trim() === trimmed) return true
+    }
+    return false
+  }
+
+  if (findIn(scope.local)) return { source: 'local' }
+  if (findIn(scope.environment)) return { source: 'environment' }
+  if (findIn(scope.collection)) return { source: 'collection' }
+  const folders = scope.folders ?? []
+  for (let i = folders.length - 1; i >= 0; i--) {
+    if (findIn(folders[i])) return { source: 'folder', folderIndex: i }
+  }
+  if (findIn(scope.globals)) return { source: 'global' }
+  return undefined
 }
 
 /** Expand variables in every string field of a request definition. */
@@ -1200,6 +1283,7 @@ function parseKeyValue(raw: unknown): HttpKeyValue | null {
     value: asString(raw.value),
     enabled: raw.disabled !== true,
     description: asString(raw.description) || undefined,
+    ...(raw.type === 'secret' ? { type: 'secret' as const } : {}),
   }
 }
 
@@ -1553,7 +1637,7 @@ function exportKeyValue(item: HttpKeyValue): Record<string, unknown> {
   return {
     key: item.key,
     value: item.value,
-    type: 'text',
+    type: item.type === 'secret' ? 'secret' : 'text',
     ...(item.description ? { description: item.description } : {}),
     ...(item.enabled ? {} : { disabled: true }),
   }

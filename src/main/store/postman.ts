@@ -3,13 +3,25 @@ import fs from 'node:fs'
 import type { Stats } from 'node:fs'
 import path from 'node:path'
 import { app } from 'electron'
-import type { HttpKeyValue, PostmanCollection } from '../../shared/postman'
+import type {
+  HttpKeyValue,
+  PostmanCollection,
+  PostmanEnvironment,
+} from '../../shared/postman'
+import {
+  isPostmanEnvironment,
+  isPostmanKeyValue,
+} from '../../shared/postman'
 
 interface PersistedFile {
   version: number
   collections: PostmanCollection[]
   /** Application-wide variables available to every collection. */
   globals?: HttpKeyValue[]
+  /** Named environments whose variables override collection/global scopes. */
+  environments?: PostmanEnvironment[]
+  /** Id of the environment currently active, if any. */
+  activeEnvironmentId?: string | null
 }
 
 /**
@@ -82,9 +94,8 @@ export class PostmanCollectionStore {
       collection,
     ].sort((a, b) => a.name.localeCompare(b.name))
     this.write({
-      version: file.version,
+      ...file,
       collections,
-      globals: file.globals ?? [],
     })
     return collection
   }
@@ -96,19 +107,45 @@ export class PostmanCollectionStore {
   saveGlobals(globals: HttpKeyValue[]): HttpKeyValue[] {
     const file = this.read()
     this.write({
-      version: file.version,
-      collections: file.collections,
+      ...file,
       globals: globals.filter((item) => item.key.trim() !== ''),
     })
     return this.getGlobals()
   }
 
+  getEnvironments(): PostmanEnvironment[] {
+    return this.read().environments ?? []
+  }
+
+  saveEnvironments(environments: PostmanEnvironment[]): PostmanEnvironment[] {
+    const file = this.read()
+    this.write({
+      ...file,
+      environments: normalizeEnvironments(environments),
+    })
+    return this.getEnvironments()
+  }
+
+  getActiveEnvironmentId(): string | null {
+    const id = this.read().activeEnvironmentId
+    return typeof id === 'string' ? id : null
+  }
+
+  saveActiveEnvironmentId(id: string | null): string | null {
+    const file = this.read()
+    const next = typeof id === 'string' && id.trim() !== '' ? id : null
+    this.write({
+      ...file,
+      activeEnvironmentId: next,
+    })
+    return next
+  }
+
   delete(id: string): void {
     const file = this.read()
     this.write({
-      version: file.version,
+      ...file,
       collections: file.collections.filter((collection) => collection.id !== id),
-      globals: file.globals ?? [],
     })
   }
 
@@ -133,8 +170,13 @@ export class PostmanCollectionStore {
           version: parsed.version ?? 1,
           collections: parsed.collections.map(normalizeCollection),
           globals: Array.isArray(parsed.globals)
-            ? parsed.globals.filter(isKeyValue)
+            ? parsed.globals.filter(isPostmanKeyValue)
             : [],
+          environments: normalizeEnvironments(parsed.environments),
+          activeEnvironmentId:
+            typeof parsed.activeEnvironmentId === 'string'
+              ? parsed.activeEnvironmentId
+              : null,
         }
       }
     } catch {
@@ -162,14 +204,19 @@ export class PostmanCollectionStore {
 }
 
 function isKeyValue(value: unknown): value is HttpKeyValue {
-  if (typeof value !== 'object' || value === null) return false
-  const candidate = value as Partial<HttpKeyValue>
-  return (
-    typeof candidate.id === 'string' &&
-    typeof candidate.key === 'string' &&
-    typeof candidate.value === 'string' &&
-    typeof candidate.enabled === 'boolean'
-  )
+  return isPostmanKeyValue(value)
+}
+
+/** Drop malformed environments and clamp each to a well-formed variable list. */
+function normalizeEnvironments(
+  value: unknown,
+): PostmanEnvironment[] {
+  if (!Array.isArray(value)) return []
+  return value.filter(isPostmanEnvironment).map((environment) => ({
+    id: environment.id,
+    name: environment.name,
+    variables: environment.variables.filter(isPostmanKeyValue),
+  }))
 }
 
 /**

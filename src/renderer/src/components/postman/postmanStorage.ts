@@ -1,14 +1,14 @@
 import type {
-  HttpKeyValue,
   HttpRequestDef,
   HttpResponseData,
+  PostmanEnvironment,
+} from "../../../../shared/postman";
+import {
+  isPostmanEnvironment,
+  isPostmanKeyValue,
 } from "../../../../shared/postman";
 
-export interface PostmanEnvironment {
-  id: string;
-  name: string;
-  variables: HttpKeyValue[];
-}
+export type { PostmanEnvironment } from "../../../../shared/postman";
 
 export interface PostmanCookie {
   id: string;
@@ -36,6 +36,7 @@ const ACTIVE_ENVIRONMENT_KEY = "postman.activeEnvironment";
 const COOKIES_KEY = "postman.cookies";
 const HISTORY_KEY = "postman.history";
 const LAYOUT_KEY = "postman.layout";
+const TREE_STATE_KEY = "postman.treeState";
 const MAX_HISTORY = 100;
 
 export interface PostmanLayout {
@@ -68,21 +69,36 @@ function writeJson(key: string, value: unknown): void {
   }
 }
 
-export function loadEnvironments(): PostmanEnvironment[] {
+function loadLegacyEnvironmentList(): PostmanEnvironment[] {
   const value = readJson<unknown>(ENVIRONMENTS_KEY, []);
-  return Array.isArray(value) ? (value as PostmanEnvironment[]) : [];
+  if (!Array.isArray(value)) return [];
+  return value.filter(isPostmanEnvironment).map((environment) => ({
+    id: environment.id,
+    name: environment.name,
+    variables: environment.variables.filter(isPostmanKeyValue),
+  }));
 }
 
-export function saveEnvironments(environments: PostmanEnvironment[]): void {
-  writeJson(ENVIRONMENTS_KEY, environments);
+/**
+ * Read environments that older builds kept in localStorage. Used only for a
+ * one-time migration into the file-backed store.
+ */
+export function loadLegacyEnvironments(): PostmanEnvironment[] {
+  return loadLegacyEnvironmentList();
 }
 
-export function loadActiveEnvironmentId(): string | null {
+export function loadLegacyActiveEnvironmentId(): string | null {
   return readJson<string | null>(ACTIVE_ENVIRONMENT_KEY, null);
 }
 
-export function saveActiveEnvironmentId(id: string | null): void {
-  writeJson(ACTIVE_ENVIRONMENT_KEY, id);
+/** Drop the legacy localStorage copies once they have been migrated. */
+export function clearLegacyEnvironmentState(): void {
+  try {
+    localStorage.removeItem(ENVIRONMENTS_KEY);
+    localStorage.removeItem(ACTIVE_ENVIRONMENT_KEY);
+  } catch {
+    // Best-effort cleanup; the file-backed store is now the source of truth.
+  }
 }
 
 export function createEnvironment(name: string): PostmanEnvironment {
@@ -94,29 +110,16 @@ export function loadCookies(): PostmanCookie[] {
   if (!Array.isArray(value)) return [];
   const now = Date.now();
   return (value as PostmanCookie[]).filter(
-    (cookie) => cookie.expiresAt === null || cookie.expiresAt > now,
+    (cookie) =>
+      typeof cookie?.id === "string" &&
+      typeof cookie?.domain === "string" &&
+      typeof cookie?.name === "string" &&
+      (cookie.expiresAt === null || cookie.expiresAt > now),
   );
 }
 
 export function saveCookies(cookies: PostmanCookie[]): void {
   writeJson(COOKIES_KEY, cookies);
-}
-
-export function createCookie(
-  domain: string,
-  name: string,
-  value: string,
-): PostmanCookie {
-  return {
-    id: newId("cookie"),
-    domain: domain.replace(/^\./, ""),
-    path: "/",
-    name,
-    value,
-    secure: false,
-    httpOnly: false,
-    expiresAt: null,
-  };
 }
 
 export function loadHistory(): PostmanHistoryEntry[] {
@@ -176,4 +179,30 @@ export function loadLayout(): PostmanLayout {
 
 export function saveLayout(layout: PostmanLayout): void {
   writeJson(LAYOUT_KEY, layout);
+}
+
+export interface PostmanTreeState {
+  /** Folder ids that were expanded the last time the workspace was open. */
+  expandedFolders?: string[];
+  /** Collection ids that were collapsed the last time the workspace was open. */
+  collapsedCollections?: string[];
+}
+
+function stringArray(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((item): item is string => typeof item === "string");
+}
+
+export function loadTreeState(): PostmanTreeState {
+  const value = readJson<unknown>(TREE_STATE_KEY, null);
+  if (value === null || typeof value !== "object") return {};
+  const raw = value as Record<string, unknown>;
+  return {
+    expandedFolders: stringArray(raw.expandedFolders),
+    collapsedCollections: stringArray(raw.collapsedCollections),
+  };
+}
+
+export function saveTreeState(state: PostmanTreeState): void {
+  writeJson(TREE_STATE_KEY, state);
 }

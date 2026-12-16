@@ -39,6 +39,7 @@ import type {
   HttpRequestDef,
   HttpResponseData,
   PostmanCollection,
+  PostmanEnvironment,
 } from './postman'
 
 /**
@@ -144,6 +145,10 @@ export const IPC = {
   PostmanCollectionExport: 'postman:collection-export',
   PostmanGlobalsGet: 'postman:globals-get',
   PostmanGlobalsSave: 'postman:globals-save',
+  PostmanEnvironmentsGet: 'postman:environments-get',
+  PostmanEnvironmentsSave: 'postman:environments-save',
+  PostmanActiveEnvironmentGet: 'postman:active-environment-get',
+  PostmanActiveEnvironmentSave: 'postman:active-environment-save',
   PostmanRequestSend: 'postman:request-send',
   PostmanCopyText: 'postman:copy-text',
   PostmanCurlSave: 'postman:curl-save',
@@ -530,6 +535,13 @@ export interface ElectronApi {
   /** Application-wide variables shared by every collection. */
   getPostmanGlobals(): Promise<HttpKeyValue[]>
   savePostmanGlobals(variables: HttpKeyValue[]): Promise<HttpKeyValue[]>
+  /** Named variable environments persisted alongside collections. */
+  getPostmanEnvironments(): Promise<PostmanEnvironment[]>
+  savePostmanEnvironments(
+    environments: PostmanEnvironment[],
+  ): Promise<PostmanEnvironment[]>
+  getPostmanActiveEnvironmentId(): Promise<string | null>
+  savePostmanActiveEnvironmentId(id: string | null): Promise<string | null>
   sendPostmanRequest(
     request: HttpRequestDef,
     requestId?: string,

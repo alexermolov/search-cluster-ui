@@ -12,6 +12,7 @@ interface Props {
   inheritedAuth: HttpAuth;
   variables: PostmanVariableScope;
   onChange: (patch: Partial<HttpRequestDef>) => void;
+  onEditVariable?: (name: string) => void;
 }
 
 /** Auth tab: bearer/basic/API-key configuration with inheritance hint. */
@@ -21,6 +22,7 @@ export function RequestAuthEditor({
   inheritedAuth,
   variables,
   onChange,
+  onEditVariable,
 }: Props) {
   return (
     <div className="postman-auth-editor">
@@ -55,6 +57,7 @@ export function RequestAuthEditor({
                 auth: { mode: "bearer", token },
               })
             }
+            onEditVariable={onEditVariable}
           />
         </label>
       )}
@@ -76,6 +79,7 @@ export function RequestAuthEditor({
                   },
                 })
               }
+              onEditVariable={onEditVariable}
             />
           </label>
           <label className="postman-inline-field">
@@ -94,6 +98,7 @@ export function RequestAuthEditor({
                   },
                 })
               }
+              onEditVariable={onEditVariable}
             />
           </label>
         </div>
@@ -116,6 +121,7 @@ export function RequestAuthEditor({
                   },
                 })
               }
+              onEditVariable={onEditVariable}
             />
           </label>
           <label className="postman-inline-field">

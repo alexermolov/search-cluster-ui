@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useRef, useState } from "react";
 
 /** `{{name}}` with optional inner whitespace, mirroring the resolver syntax. */
 const TOKEN_PATTERN = /\{\{\s*([^{}]*?)\s*\}\}/g;
@@ -49,23 +49,26 @@ function tooltipValue(tip: VariableTip): string {
 }
 
 /** Fixed-position hover popup showing what a `{{name}}` placeholder holds. */
-export function VariableTooltip({
-  tip,
-  left,
-  top,
-  onDismiss,
-}: {
+export const VariableTooltip = forwardRef<HTMLDivElement, {
   tip: VariableTip;
   left: number;
   top: number;
   onDismiss?: () => void;
-}) {
-  const ref = useRef<HTMLDivElement | null>(null);
+  onEdit?: () => void;
+  /** Pointer entered the popup; callers cancel a pending dismiss. */
+  onHoverStart?: () => void;
+  /** Pointer left the popup; callers may schedule a dismiss. */
+  onHoverEnd?: () => void;
+}>(function VariableTooltip(
+  { tip, left, top, onDismiss, onEdit, onHoverStart, onHoverEnd },
+  forwardedRef,
+) {
+  const innerRef = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState({ left, top });
 
   // Clamp into the viewport once the popup size is known.
   useEffect(() => {
-    const el = ref.current;
+    const el = innerRef.current;
     if (el === null) return;
     const rect = el.getBoundingClientRect();
     setPos({
@@ -87,15 +90,35 @@ export function VariableTooltip({
 
   return (
     <div
-      ref={ref}
+      ref={(node) => {
+        innerRef.current = node;
+        if (typeof forwardedRef === "function") forwardedRef(node);
+        else if (forwardedRef) forwardedRef.current = node;
+      }}
       role="tooltip"
       className="postman-variable-tooltip"
       style={{ left: pos.left, top: pos.top }}
+      onMouseEnter={onHoverStart}
+      onMouseLeave={onHoverEnd}
     >
-      <span className="postman-variable-tooltip-name">{`{{${tip.name}}}`}</span>
+      <div className="postman-variable-tooltip-header">
+        <span className="postman-variable-tooltip-name">{`{{${tip.name}}}`}</span>
+        {onEdit && !tip.dynamic && (
+          <button
+            type="button"
+            className="postman-variable-tooltip-edit"
+            onClick={(e) => {
+              e.stopPropagation();
+              onEdit();
+            }}
+          >
+            Edit
+          </button>
+        )}
+      </div>
       <span className="postman-variable-tooltip-value mono">
         {tooltipValue(tip)}
       </span>
     </div>
   );
-}
+});

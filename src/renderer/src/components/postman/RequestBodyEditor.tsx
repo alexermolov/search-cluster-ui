@@ -4,31 +4,42 @@ import type {
   HttpRequestDef,
   PostmanVariableScope,
 } from "../../../../shared/postman";
+import { addToast } from "../../toasts";
 import { JsonEditor } from "../JsonEditor";
 import { KeyValueEditor } from "./KeyValueEditor";
-import { defaultBodyFor } from "./requestEditorHelpers";
+import { formatGraphqlQuery } from "./graphqlFormat";
+import {
+  authoredBody,
+  convertBodyFor,
+  formatTemplateJson,
+  isValidTemplateJson,
+  withoutBodySource,
+} from "./requestEditorHelpers";
 
 interface Props {
   request: HttpRequestDef;
   variables: PostmanVariableScope;
   onChange: (patch: Partial<HttpRequestDef>) => void;
   onSend: () => void;
+  onEditVariable?: (name: string) => void;
 }
 
 /** Body tab: raw/urlencoded/form-data/GraphQL editors. */
-export function RequestBodyEditor({ request, variables, onChange, onSend }: Props) {
+export function RequestBodyEditor({ request, variables, onChange, onSend, onEditVariable }: Props) {
   const body = request.body;
   const bodyMode = body.mode;
+  // The body the user authored; every type switch converts from this original.
+  const original = authoredBody(body);
+  const derivedFromOriginal = body.mode !== "none" && body.source !== undefined;
+  // Editing the current view makes it the authored body: the stale original is
+  // dropped so later type switches convert what the user just typed.
+  const editBody = (next: HttpBody) =>
+    onChange({ body: withoutBodySource(next) });
   const graphqlVariablesError =
-    body.mode === "graphql" && body.variables.trim() !== ""
-      ? (() => {
-          try {
-            JSON.parse(body.variables);
-            return null;
-          } catch {
-            return "Invalid JSON";
-          }
-        })()
+    body.mode === "graphql" &&
+    body.variables.trim() !== "" &&
+    !isValidTemplateJson(body.variables)
+      ? "Invalid JSON"
       : null;
 
   return (
@@ -37,14 +48,18 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
         <select
           className="input postman-body-mode"
           value={bodyMode}
-          onChange={(event) =>
-            onChange({
-              body: defaultBodyFor(
-                event.target.value as HttpBody["mode"],
-                request.body,
-              ),
-            })
-          }
+          onChange={(event) => {
+            const conversion = convertBodyFor(
+              event.target.value as HttpBody["mode"],
+              body,
+            );
+            if (!conversion.ok) {
+              // Keep the current body untouched instead of clearing it.
+              addToast(conversion.reason, "error");
+              return;
+            }
+            onChange({ body: conversion.body });
+          }}
         >
           <option value="none">none</option>
           <option value="raw">raw</option>
@@ -52,18 +67,33 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
           <option value="formdata">form-data</option>
           <option value="graphql">GraphQL</option>
         </select>
+        {derivedFromOriginal && (
+          <>
+            <span
+              className="postman-body-source-hint"
+              title="Switching the body type converts this original body, not the current view"
+            >
+              {`converted from ${original.mode}`}
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              title={`Keep this ${bodyMode} body as the original, so switching types converts from it instead of from the ${original.mode} body`}
+              onClick={() => onChange({ body: withoutBodySource(body) })}
+            >
+              Use as original
+            </button>
+          </>
+        )}
         {body.mode === "raw" && (
           <>
             <select
               className="input postman-body-language"
               value={body.language}
               onChange={(event) =>
-                onChange({
-                  body: {
-                    mode: "raw",
-                    language: event.target.value as HttpBodyLanguage,
-                    content: body.content,
-                  },
+                editBody({
+                  ...body,
+                  language: event.target.value as HttpBodyLanguage,
                 })
               }
             >
@@ -76,17 +106,9 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
               type="button"
               className="btn btn-sm"
               onClick={() => {
-                try {
-                  const formatted = JSON.stringify(
-                    JSON.parse(body.content),
-                    null,
-                    2,
-                  );
-                  onChange({
-                    body: { ...body, content: formatted },
-                  });
-                } catch {
-                  // Not JSON — leave the body untouched.
+                const formatted = formatTemplateJson(body.content);
+                if (formatted !== null) {
+                  editBody({ ...body, content: formatted });
                 }
               }}
             >
@@ -98,19 +120,27 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
           <button
             type="button"
             className="btn btn-sm"
-            title="Format GraphQL variables as JSON"
+            title="Format the GraphQL query and variables"
             onClick={() => {
-              try {
-                const formatted = JSON.stringify(
-                  JSON.parse(body.variables),
-                  null,
-                  2,
-                );
-                onChange({
-                  body: { ...body, mode: "graphql", variables: formatted },
-                });
-              } catch {
-                // Not valid JSON — leave the variables untouched.
+              const patch: { query?: string; variables?: string } = {};
+              if (body.query.trim() !== "") {
+                const query = formatGraphqlQuery(body.query);
+                if (query === null) {
+                  addToast("The GraphQL query could not be formatted.", "error");
+                } else {
+                  patch.query = query;
+                }
+              }
+              if (body.variables.trim() !== "") {
+                const variables = formatTemplateJson(body.variables);
+                if (variables === null) {
+                  addToast("The GraphQL variables are not valid JSON.", "error");
+                } else {
+                  patch.variables = variables;
+                }
+              }
+              if (patch.query !== undefined || patch.variables !== undefined) {
+                editBody({ ...body, ...patch });
               }
             }}
           >
@@ -126,28 +156,31 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
         <JsonEditor
           value={body.content}
           onChange={(content) => {
-            onChange({ body: { ...body, content } });
+            editBody({ ...body, content });
           }}
           onRun={onSend}
           minHeight="220px"
           placeholder='{"key": "value"}'
           variableScope={variables}
+          onEditVariable={onEditVariable}
         />
       )}
       {body.mode === "urlencoded" && (
         <KeyValueEditor
           items={body.items}
           variables={variables}
-          onChange={(items) => onChange({ body: { mode: "urlencoded", items } })}
+          onChange={(items) => editBody({ ...body, items })}
           addLabel="Add field"
+          onEditVariable={onEditVariable}
         />
       )}
       {body.mode === "formdata" && (
         <KeyValueEditor
           items={body.items}
           variables={variables}
-          onChange={(items) => onChange({ body: { mode: "formdata", items } })}
+          onChange={(items) => editBody({ ...body, items })}
           addLabel="Add field"
+          onEditVariable={onEditVariable}
         />
       )}
       {body.mode === "graphql" && (
@@ -156,20 +189,13 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
             <span>Query</span>
             <JsonEditor
               value={body.query}
-              onChange={(query) =>
-                onChange({
-                  body: {
-                    ...body,
-                    mode: "graphql",
-                    query,
-                  },
-                })
-              }
+              onChange={(query) => editBody({ ...body, query })}
               onRun={onSend}
               language="graphql"
               minHeight="220px"
               placeholder={"query {\n  field\n}"}
               variableScope={variables}
+              onEditVariable={onEditVariable}
             />
           </div>
           <div className="field">
@@ -184,19 +210,14 @@ export function RequestBodyEditor({ request, variables, onChange, onSend }: Prop
             <JsonEditor
               value={body.variables}
               onChange={(bodyVariables) =>
-                onChange({
-                  body: {
-                    ...body,
-                    mode: "graphql",
-                    variables: bodyVariables,
-                  },
-                })
+                editBody({ ...body, variables: bodyVariables })
               }
               onRun={onSend}
               language="json"
               minHeight="120px"
               placeholder="{}"
               variableScope={variables}
+              onEditVariable={onEditVariable}
             />
           </div>
         </div>

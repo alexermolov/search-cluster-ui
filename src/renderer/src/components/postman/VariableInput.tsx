@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   ChangeEvent,
   FocusEventHandler,
@@ -27,6 +27,7 @@ type Props = {
   onFocus?: FocusEventHandler<HTMLInputElement | HTMLTextAreaElement>;
   onBlur?: FocusEventHandler<HTMLInputElement | HTMLTextAreaElement>;
   onKeyDown?: KeyboardEventHandler<HTMLInputElement | HTMLTextAreaElement>;
+  onEditVariable?: (name: string) => void;
 } & (
   | { as?: "input"; type?: InputHTMLAttributes<HTMLInputElement>["type"] }
   | { as: "textarea"; rows?: TextareaHTMLAttributes<HTMLTextAreaElement>["rows"] }
@@ -46,6 +47,12 @@ interface HoverTip {
   top: number;
   tip: VariableTip;
 }
+
+/**
+ * Grace period before a hover tooltip closes. The popup is interactive, so the
+ * pointer needs time to travel from the input onto the Edit button.
+ */
+const HOVER_DISMISS_DELAY_MS = 450;
 
 let measureCanvas: HTMLCanvasElement | null = null;
 
@@ -134,7 +141,33 @@ export function VariableInput(props: Props) {
   const [element, setElement] = useState<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const [menu, setMenu] = useState<SuggestionMenu | null>(null);
   const [hover, setHover] = useState<HoverTip | null>(null);
-  const { value, onChange, variables } = props;
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
+  const { value, onChange, variables, onEditVariable } = props;
+
+  // The tooltip is interactive, so leaving the input must not dismiss it
+  // instantly: the pointer needs a moment to travel onto the popup.
+  const dismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function cancelDismiss(): void {
+    if (dismissTimer.current === null) return;
+    clearTimeout(dismissTimer.current);
+    dismissTimer.current = null;
+  }
+
+  function scheduleDismiss(): void {
+    cancelDismiss();
+    dismissTimer.current = setTimeout(() => {
+      dismissTimer.current = null;
+      setHover(null);
+    }, HOVER_DISMISS_DELAY_MS);
+  }
+
+  useEffect(() => cancelDismiss, []);
+
+  function isMovingToTooltip(event: ReactMouseEvent<HTMLInputElement | HTMLTextAreaElement>): boolean {
+    const related = event.relatedTarget as Node | null;
+    return related !== null && tooltipRef.current !== null && tooltipRef.current.contains(related);
+  }
 
   function handleChange(event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void {
     const input = event.target;
@@ -162,6 +195,8 @@ export function VariableInput(props: Props) {
     event: ReactMouseEvent<HTMLInputElement | HTMLTextAreaElement>,
   ): void {
     const input = event.currentTarget;
+    // The pointer is back over the text, so any pending dismiss is obsolete.
+    cancelDismiss();
     if (
       menu !== null ||
       !input.value.includes("{{") ||
@@ -195,7 +230,7 @@ export function VariableInput(props: Props) {
     setHover({
       start: token.start,
       left: anchor.x,
-      top: anchor.y + 4,
+      top: anchor.y + 2,
       tip: { name: token.name, value: preview.value, dynamic: preview.dynamic },
     });
   }
@@ -227,7 +262,9 @@ export function VariableInput(props: Props) {
     onBlur: props.onBlur,
     onKeyDown: props.onKeyDown,
     onMouseMove: handleMouseMove,
-    onMouseLeave: () => setHover(null),
+    onMouseOut: (event: ReactMouseEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (!isMovingToTooltip(event)) scheduleDismiss();
+    },
     ref: setElement,
   };
 
@@ -248,10 +285,22 @@ export function VariableInput(props: Props) {
       )}
       {hover !== null && menu === null && (
         <VariableTooltip
+          ref={tooltipRef}
           tip={hover.tip}
           left={hover.left}
           top={hover.top}
           onDismiss={() => setHover(null)}
+          onHoverStart={cancelDismiss}
+          onHoverEnd={scheduleDismiss}
+          onEdit={
+            onEditVariable && !hover.tip.dynamic
+              ? () => {
+                  cancelDismiss();
+                  setHover(null);
+                  onEditVariable(hover.tip.name);
+                }
+              : undefined
+          }
         />
       )}
     </>
