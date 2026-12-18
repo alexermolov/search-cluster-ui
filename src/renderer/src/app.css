@@ -4597,6 +4597,7 @@ button.dropdown-item {
     flex: 1;
     min-height: 0;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
 }
 
 /* ---------- Resizable split handles ---------- */
@@ -5282,6 +5283,7 @@ button.dropdown-item {
 .postman-response {
     flex: 1 1 45%;
     min-height: 0;
+    min-width: 0;
     display: flex;
     flex-direction: column;
 }
@@ -5350,6 +5352,7 @@ button.dropdown-item {
 .postman-response-scroll {
     flex: 1;
     min-height: 0;
+    min-width: 0;
     overflow: auto;
     padding: 12px 20px 16px;
 }
@@ -5441,10 +5444,15 @@ button.dropdown-item {
 }
 
 .postman-response-json {
+    min-width: 0;
     border: 1px solid var(--border-soft);
     border-radius: var(--radius);
     background: var(--bg-input);
     padding: 10px 12px;
+    /* Long unbroken strings (e.g. a huge JSON string body) must wrap instead
+       of expanding the panel past the viewport. */
+    overflow-wrap: anywhere;
+    word-break: break-word;
 }
 
 .postman-response-binary {
