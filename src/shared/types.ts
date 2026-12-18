@@ -56,6 +56,20 @@ export interface KafkaMessage {
 export interface KafkaMessagesResult {
   messages: KafkaMessage[]
   total: number
+  /**
+   * Position of the next page, or null when the current page was the last.
+   * Pass it back as `KafkaMessagesInput.cursor` to page forward.
+   */
+  nextCursor: KafkaMessagesCursor | null
+}
+
+/**
+ * Opaque position for paginating a topic. `offsets` maps each partition to the
+ * next offset to read: an exclusive upper bound when paging from the end, or an
+ * inclusive lower bound when paging from the beginning or from a fixed offset.
+ */
+export interface KafkaMessagesCursor {
+  offsets: Record<string, string>
 }
 
 export interface KafkaSearchProgress {

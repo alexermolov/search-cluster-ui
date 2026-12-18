@@ -803,6 +803,24 @@ body {
     cursor: pointer;
 }
 
+.kafka-pager {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+}
+
+.kafka-pager > .btn {
+    height: 30px;
+    padding: 4px 8px;
+    font-size: 12px;
+}
+
+.kafka-page-indicator {
+    font-size: 12px;
+    white-space: nowrap;
+}
+
 .kafka-live-dot {
     width: 7px;
     height: 7px;

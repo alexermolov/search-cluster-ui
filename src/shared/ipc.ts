@@ -18,6 +18,7 @@ import type {
   StoredConnection,
   BulkResult,
   MsearchResults,
+  KafkaMessagesCursor,
   KafkaMessagesResult,
   KafkaSearchProgress,
   KafkaSearchResult,
@@ -217,6 +218,8 @@ export interface MsearchInput {
 interface KafkaMessagesBaseInput {
   topic: string
   limit: number
+  /** Page cursor from a previous result; omit or null for the first page. */
+  cursor?: KafkaMessagesCursor | null
 }
 
 export type KafkaMessagesInput =

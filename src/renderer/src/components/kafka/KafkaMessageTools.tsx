@@ -43,6 +43,14 @@ export type KafkaFetchControls = {
   onLoad: () => void;
   liveTail: boolean;
   onLiveTailChange: (liveTail: boolean) => void;
+  /** Zero-based index of the current page within the current topic view. */
+  pageIndex: number;
+  hasPrevPage: boolean;
+  hasNextPage: boolean;
+  onPrevPage: () => void;
+  onNextPage: () => void;
+  /** Pagination is unavailable, e.g. while live tailing or showing search hits. */
+  paginationDisabled: boolean;
 };
 
 export type KafkaSearchControls = {
@@ -151,14 +159,15 @@ export function KafkaMessageTools({
           )}
           <select
             className="input kafka-limit"
-            aria-label="Maximum messages to load"
+            aria-label="Messages per page"
+            title="Messages per page"
             value={fetch.limit}
             onChange={(event) => fetch.onLimitChange(Number(event.target.value))}
             disabled={!selectedTopic || loadingMessages}
           >
             {[10, 20, 50, 100].map((count) => (
               <option key={count} value={count}>
-                {count} messages
+                {count} per page
               </option>
             ))}
           </select>
@@ -169,6 +178,37 @@ export function KafkaMessageTools({
           >
             {loadingMessages ? "Loading…" : "Load"}
           </button>
+          <div className="kafka-pager">
+            <button
+              className="btn kafka-page-prev"
+              onClick={fetch.onPrevPage}
+              disabled={
+                !selectedTopic ||
+                loadingMessages ||
+                fetch.paginationDisabled ||
+                !fetch.hasPrevPage
+              }
+              title="Previous page"
+            >
+              ‹ Prev
+            </button>
+            <span className="muted kafka-page-indicator">
+              Page {fetch.pageIndex + 1}
+            </span>
+            <button
+              className="btn kafka-page-next"
+              onClick={fetch.onNextPage}
+              disabled={
+                !selectedTopic ||
+                loadingMessages ||
+                fetch.paginationDisabled ||
+                !fetch.hasNextPage
+              }
+              title="Next page"
+            >
+              Next ›
+            </button>
+          </div>
           <label
             className={`kafka-live-toggle${!selectedTopic ? " disabled" : ""}`}
             title="Continuously poll new messages from the tail of this topic"

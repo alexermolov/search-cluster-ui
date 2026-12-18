@@ -21,6 +21,12 @@ function makeTools(overrides: Partial<Props> = {}): Props {
       onLoad: vi.fn(),
       liveTail: false,
       onLiveTailChange: vi.fn(),
+      pageIndex: 0,
+      hasPrevPage: false,
+      hasNextPage: true,
+      onPrevPage: vi.fn(),
+      onNextPage: vi.fn(),
+      paginationDisabled: false,
     },
     search: {
       mode: "text",
@@ -101,6 +107,27 @@ describe("KafkaMessageTools", () => {
     render(<KafkaMessageTools {...props} />);
     fireEvent.click(screen.getByLabelText("Live tail"));
     expect(props.fetch.onLiveTailChange).toHaveBeenCalledWith(true);
+  });
+
+  it("pages forward and backward through messages", () => {
+    const props = makeTools({
+      fetch: { ...makeTools().fetch, pageIndex: 1, hasPrevPage: true },
+    });
+    render(<KafkaMessageTools {...props} />);
+    expect(screen.getByText("Page 2")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Next ›"));
+    fireEvent.click(screen.getByText("‹ Prev"));
+    expect(props.fetch.onNextPage).toHaveBeenCalled();
+    expect(props.fetch.onPrevPage).toHaveBeenCalled();
+  });
+
+  it("disables pagination when it is unavailable", () => {
+    const props = makeTools({
+      fetch: { ...makeTools().fetch, paginationDisabled: true },
+    });
+    render(<KafkaMessageTools {...props} />);
+    expect(screen.getByText("Next ›").closest("button")).toBeDisabled();
+    expect(screen.getByText("‹ Prev").closest("button")).toBeDisabled();
   });
 
   it("changes the search language", () => {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   KafkaConnectionInput,
   KafkaMessage,
+  KafkaMessagesCursor,
   KafkaTopicInfo,
   StoredKafkaConnection,
   KafkaPartitionInfo,
@@ -124,6 +125,8 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   const [fetchMode, setFetchMode] = useState<KafkaFetchMode>("end");
   const [offsetPartition, setOffsetPartition] = useState(0);
   const [messageOffset, setMessageOffset] = useState("0");
+  const [pageIndex, setPageIndex] = useState(0);
+  const [hasNextPage, setHasNextPage] = useState(false);
   const [liveTail, setLiveTail] = useState(false);
   const [loadingTopics, setLoadingTopics] = useState(false);
   const [loadingConsumers, setLoadingConsumers] = useState(false);
@@ -166,6 +169,9 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   const consumerRequest = useRef(0);
   const messageRequest = useRef(0);
   const liveRequest = useRef(0);
+  // Cursors for each visited page of the current topic, indexed by page number.
+  // `pageCursors.current[0]` is always null (the first page).
+  const pageCursors = useRef<(KafkaMessagesCursor | null)[]>([null]);
   const searchRequest = useRef(0);
   const activeSearchId = useRef<string | null>(null);
   const activeMessageId = useRef<string | null>(null);
@@ -381,6 +387,12 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
     api.cancelRequest(requestId);
   }, []);
 
+  const resetPaging = useCallback((): void => {
+    pageCursors.current = [null];
+    setPageIndex(0);
+    setHasNextPage(false);
+  }, []);
+
   const reloadTopics = useCallback(
     async (connectionId: string): Promise<void> => {
       cancelSearch();
@@ -395,6 +407,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
       setTotalMessages(0);
       setSearchResults(null);
       setLoadingMessages(false);
+      resetPaging();
       try {
         const result = await api.listKafkaTopics(connectionId);
         if (request !== topicRequest.current) return;
@@ -406,7 +419,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
         if (request === topicRequest.current) setLoadingTopics(false);
       }
     },
-    [cancelSearch, cancelMessages],
+    [cancelSearch, cancelMessages, resetPaging],
   );
 
   const selectConnection = useCallback(
@@ -518,6 +531,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
           setSearchResults(null);
           setLoadingTopics(false);
           setLoadingMessages(false);
+          resetPaging();
         }
       }
     } catch (reason) {
@@ -544,7 +558,10 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
     }
   }
 
-  async function loadMessages(topic = selectedTopic): Promise<void> {
+  async function loadMessages(
+    topic = selectedTopic,
+    page?: { index: number; cursor: KafkaMessagesCursor | null },
+  ): Promise<void> {
     if (!active || !topic) return;
     const partition = topic === selectedTopic ? offsetPartition : 0;
     if (fetchMode === "offset" && !/^\d+$/.test(messageOffset.trim())) {
@@ -563,7 +580,9 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
     setMessages([]);
     setLoadingMessages(true);
     setError(null);
+    if (!page) resetPaging();
     try {
+      const cursor = page?.cursor ?? null;
       const input =
         fetchMode === "offset"
           ? {
@@ -572,8 +591,9 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
               mode: "offset" as const,
               partition,
               offset: messageOffset.trim(),
+              cursor,
             }
-          : { topic, limit, mode: fetchMode };
+          : { topic, limit, mode: fetchMode, cursor };
       const result = await api.fetchKafkaMessages(
         connectionId,
         input,
@@ -582,6 +602,16 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
       if (request !== messageRequest.current) return;
       setMessages(result.messages);
       setTotalMessages(result.total);
+      if (page) {
+        pageCursors.current = pageCursors.current.slice(0, page.index + 1);
+        pageCursors.current[page.index] = page.cursor;
+        pageCursors.current[page.index + 1] = result.nextCursor;
+        setPageIndex(page.index);
+      } else {
+        pageCursors.current = [null, result.nextCursor];
+        setPageIndex(0);
+      }
+      setHasNextPage(result.nextCursor !== null);
     } catch (reason) {
       if (request !== messageRequest.current) return;
       if (errorMessage(reason) !== "Request cancelled") {
@@ -589,10 +619,24 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
       }
       setMessages([]);
       setTotalMessages(0);
+      setHasNextPage(false);
     } finally {
       if (activeMessageId.current === requestId) activeMessageId.current = null;
       if (request === messageRequest.current) setLoadingMessages(false);
     }
+  }
+
+  function goToNextPage(): void {
+    if (loadingMessages || liveTail) return;
+    const next = pageCursors.current[pageIndex + 1];
+    if (!next) return;
+    void loadMessages(selectedTopic, { index: pageIndex + 1, cursor: next });
+  }
+
+  function goToPreviousPage(): void {
+    if (loadingMessages || liveTail || pageIndex === 0) return;
+    const cursor = pageCursors.current[pageIndex - 1] ?? null;
+    void loadMessages(selectedTopic, { index: pageIndex - 1, cursor });
   }
 
   function openSubscribedTopic(topic: string): void {
@@ -1014,19 +1058,40 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
                   loadingMessages={loadingMessages}
                   fetch={{
                     mode: fetchMode,
-                    onModeChange: setFetchMode,
+                    onModeChange: (mode) => {
+                      setFetchMode(mode);
+                      resetPaging();
+                    },
                     partition: offsetPartition,
-                    onPartitionChange: setOffsetPartition,
+                    onPartitionChange: (partition) => {
+                      setOffsetPartition(partition);
+                      resetPaging();
+                    },
                     partitionCount:
                       topics.find((item) => item.name === selectedTopic)
                         ?.partitions ?? 0,
                     offset: messageOffset,
-                    onOffsetChange: setMessageOffset,
+                    onOffsetChange: (offset) => {
+                      setMessageOffset(offset);
+                      resetPaging();
+                    },
                     limit,
-                    onLimitChange: setLimit,
+                    onLimitChange: (nextLimit) => {
+                      setLimit(nextLimit);
+                      resetPaging();
+                    },
                     onLoad: () => void loadMessages(),
                     liveTail,
-                    onLiveTailChange: setLiveTail,
+                    onLiveTailChange: (next) => {
+                      setLiveTail(next);
+                      resetPaging();
+                    },
+                    pageIndex,
+                    hasPrevPage: pageIndex > 0,
+                    hasNextPage,
+                    onPrevPage: goToPreviousPage,
+                    onNextPage: goToNextPage,
+                    paginationDisabled: liveTail || searchResults !== null,
                   }}
                   search={{
                     mode: searchMode,

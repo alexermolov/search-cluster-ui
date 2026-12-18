@@ -47,7 +47,11 @@ beforeEach(() => {
   apiMock.listKafkaConnections.mockResolvedValue([]);
   apiMock.listKafkaTopics.mockResolvedValue([]);
   apiMock.fetchKafkaConsumerGroups.mockResolvedValue([]);
-  apiMock.fetchKafkaMessages.mockResolvedValue({ messages: [], total: 0 });
+  apiMock.fetchKafkaMessages.mockResolvedValue({
+    messages: [],
+    total: 0,
+    nextCursor: null,
+  });
   apiMock.searchKafkaMessages.mockResolvedValue({ messages: [], scanned: 0 });
   apiMock.fetchKafkaTopicPartitions.mockResolvedValue([]);
   apiMock.exportKafkaConnections.mockResolvedValue(null);

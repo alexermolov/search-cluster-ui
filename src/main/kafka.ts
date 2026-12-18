@@ -884,7 +884,7 @@ export async function fetchKafkaMessages(
   input: KafkaMessagesInput,
   signal?: AbortSignal,
 ): Promise<KafkaMessagesResult> {
-  const { topic, limit } = input
+  const { topic, limit, cursor } = input
   if (!topic.trim()) throw new Error('A Kafka topic is required')
   if (!Number.isInteger(limit) || limit < 1 || limit > 100)
     throw new Error('Message limit must be between 1 and 100')
@@ -899,10 +899,14 @@ export async function fetchKafkaMessages(
     if (!offsets.length) throw new Error(`Topic "${topic}" has no partitions`)
 
     const total = offsets.reduce((sum, item) => sum + (BigInt(item.high) - BigInt(item.low)), 0n)
+    const lowByPartition = new Map(offsets.map((item) => [item.partition, BigInt(item.low)]))
+    const highByPartition = new Map(offsets.map((item) => [item.partition, BigInt(item.high)]))
     const activeOffsets =
       input.mode === 'offset'
         ? offsets.filter((item) => item.partition === input.partition)
         : offsets
+    const offsetPartition = input.mode === 'offset' ? input.partition : null
+    const offsetStart = input.mode === 'offset' ? BigInt(input.offset) : 0n
     if (input.mode === 'offset') {
       if (!Number.isInteger(input.partition) || input.partition < 0)
         throw new Error('Partition must be a non-negative integer')
@@ -910,44 +914,57 @@ export async function fetchKafkaMessages(
         throw new Error('Offset must be a non-negative integer')
       const selected = activeOffsets[0]
       if (!selected) throw new Error(`Partition ${input.partition} does not exist in "${topic}"`)
-      const requestedOffset = BigInt(input.offset)
       const low = BigInt(selected.low)
       const high = BigInt(selected.high)
-      if (requestedOffset < low || requestedOffset > high)
+      if (offsetStart < low || offsetStart > high)
         throw new Error(`Offset must be between ${low} and ${high} for partition ${input.partition}`)
     }
 
+    // Resume from the page cursor the caller received from the previous page.
+    // Offsets are validated defensively; anything missing or malformed falls
+    // back to the natural start/end of that partition.
+    const cursorOffsets = new Map<number, bigint>()
+    if (cursor) {
+      for (const item of offsets) {
+        const raw = cursor.offsets[String(item.partition)]
+        if (raw !== undefined && /^\d+$/.test(raw)) {
+          cursorOffsets.set(item.partition, BigInt(raw))
+        }
+      }
+    }
+
     // For `end`/`beginning` we read up to `limit` messages from every partition
-    // and keep the globally correct top `limit`. Dividing the budget across
-    // partitions would miss the newest/oldest messages when they are
-    // concentrated in a single partition or when partitions > limit.
+    // and keep the globally correct page. Dividing the budget across partitions
+    // would miss the newest/oldest messages when they are concentrated in a
+    // single partition or when partitions > limit.
     const window = BigInt(limit)
-    const endOffsets = new Map(
-      offsets.map((item) => {
-        const low = BigInt(item.low)
-        const high = BigInt(item.high)
-        if (input.mode === 'beginning') {
-          const end = low + window
-          return [item.partition, end < high ? end : high]
-        }
-        return [item.partition, high]
-      }),
-    )
-    const starts = new Map(
-      offsets.map((item) => {
-        const low = BigInt(item.low)
-        const high = BigInt(item.high)
-        if (input.mode === 'beginning') return [item.partition, low]
-        if (input.mode === 'offset') {
-          return [
-            item.partition,
-            item.partition === input.partition ? BigInt(input.offset) : high,
-          ]
-        }
-        const start = high > window ? high - window : 0n
-        return [item.partition, start > low ? start : low]
-      }),
-    )
+    const endOffsets = new Map<number, bigint>()
+    const starts = new Map<number, bigint>()
+    for (const item of offsets) {
+      const low = BigInt(item.low)
+      const high = BigInt(item.high)
+      if (input.mode === 'beginning') {
+        const requestedStart = cursorOffsets.get(item.partition) ?? low
+        const start = requestedStart > low ? (requestedStart < high ? requestedStart : high) : low
+        starts.set(item.partition, start)
+        const end = start + window
+        endOffsets.set(item.partition, end < high ? end : high)
+      } else if (input.mode === 'end') {
+        const requestedEnd = cursorOffsets.get(item.partition) ?? high
+        const end = requestedEnd > low ? (requestedEnd < high ? requestedEnd : high) : low
+        endOffsets.set(item.partition, end)
+        const start = end > window ? end - window : 0n
+        starts.set(item.partition, start > low ? start : low)
+      } else if (item.partition === offsetPartition) {
+        const requestedStart = cursorOffsets.get(item.partition) ?? offsetStart
+        const start = requestedStart > low ? (requestedStart < high ? requestedStart : high) : low
+        starts.set(item.partition, start)
+        endOffsets.set(item.partition, high)
+      } else {
+        starts.set(item.partition, high)
+        endOffsets.set(item.partition, high)
+      }
+    }
     type Candidate = {
       partition: number
       offset: string
@@ -1094,11 +1111,44 @@ export async function fetchKafkaMessages(
       signal?.removeEventListener('abort', onAbort)
     }
 
+    // Derive the cursor for the next page. Start from the bounds this page was
+    // allowed to touch, then advance each partition that actually contributed
+    // messages. `hasMore` is then just "does any partition still have room".
+    const nextOffsets: Record<string, string> = {}
+    for (const item of offsets) {
+      const bound =
+        input.mode === 'end'
+          ? endOffsets.get(item.partition) ?? highByPartition.get(item.partition)!
+          : starts.get(item.partition) ?? lowByPartition.get(item.partition)!
+      nextOffsets[String(item.partition)] = bound.toString()
+    }
+    for (const candidate of candidates) {
+      const partition = String(candidate.partition)
+      const offset = BigInt(candidate.offset)
+      const current = BigInt(nextOffsets[partition])
+      if (input.mode === 'end') {
+        if (offset < current) nextOffsets[partition] = offset.toString()
+      } else {
+        const after = offset + 1n
+        if (after > current) nextOffsets[partition] = after.toString()
+      }
+    }
+    let hasMore = false
+    for (const [partition, low] of lowByPartition) {
+      const high = highByPartition.get(partition)!
+      const bound = BigInt(nextOffsets[String(partition)])
+      if (input.mode === 'end' ? bound > low : bound < high) {
+        hasMore = true
+        break
+      }
+    }
+
     return {
       messages: candidates.map((candidate) =>
         toKafkaMessage({ topic, partition: candidate.partition, message: candidate.message }),
       ),
       total: Number(total),
+      nextCursor: hasMore ? { offsets: nextOffsets } : null,
     }
   } finally {
     try {
