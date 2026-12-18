@@ -93,7 +93,9 @@ export function RequestEditor({
       ? { ...request, auth: inheritedAuth }
       : request;
   const preview = resolveRequestVariables(previewRequest, variables, {
-    dynamic: false,
+    // Generate dynamic variables ({{$guid}}, {{$timestamp}}, …) so the cURL and
+    // code tabs show the concrete value that will actually be sent.
+    dynamic: true,
   });
   const curl = safeCurl(preview.request, curlFormat);
   const code = safeCode(preview.request, codeLanguage);

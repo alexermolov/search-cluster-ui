@@ -1020,7 +1020,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         selectedFolderPath,
       );
       const resolved = resolveRequestVariables(request, variableScope, {
-        dynamic: false,
+        dynamic: true,
       });
       await api.copyText(toCurl(resolved.request, format));
       addToast(
@@ -1040,7 +1040,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         selectedFolderPath,
       );
       const resolved = resolveRequestVariables(request, variableScope, {
-        dynamic: false,
+        dynamic: true,
       });
       const filePath = await api.savePostmanCurl(
         `${safeFileName(selectedItem.name)}.curl.txt`,
@@ -1064,7 +1064,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         selectedFolderPath,
       );
       const resolved = resolveRequestVariables(request, variableScope, {
-        dynamic: false,
+        dynamic: true,
       });
       await api.copyText(generateCode(resolved.request, language));
       addToast(
@@ -1084,7 +1084,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         selectedFolderPath,
       );
       const resolved = resolveRequestVariables(request, variableScope, {
-        dynamic: false,
+        dynamic: true,
       });
       const filePath = await api.savePostmanCode(
         `${safeFileName(selectedItem.name)}${codeLanguageOption(language).extension}`,

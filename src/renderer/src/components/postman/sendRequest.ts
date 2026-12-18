@@ -206,15 +206,21 @@ export async function performSend(deps: SendDependencies): Promise<void> {
       );
     }
 
-    const resolved = resolveRequestVariables(requestForExecution, {
-      globals: nextGlobals,
-      environment: nextEnvironmentVariables,
-      collection: nextCollectionVariables,
-      folders: folderVariables,
-      local: Object.entries(preScript.variables).map(([key, value]) =>
-        makeKeyValue(key, value),
-      ),
-    });
+    const resolved = resolveRequestVariables(
+      requestForExecution,
+      {
+        globals: nextGlobals,
+        environment: nextEnvironmentVariables,
+        collection: nextCollectionVariables,
+        folders: folderVariables,
+        local: Object.entries(preScript.variables).map(([key, value]) =>
+          makeKeyValue(key, value),
+        ),
+      },
+      // Dynamic variables ({{$guid}}, {{$timestamp}}, …) are generated fresh
+      // for every send, matching how the Variables dialog describes them.
+      { dynamic: true },
+    );
     if (resolved.unresolved.length > 0) {
       throw new Error(
         `Unresolved variable${resolved.unresolved.length === 1 ? "" : "s"}: ${formatUnresolvedVariables(
