@@ -1,16 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type {
   AvroProfile,
+  KafkaProduceHistoryEntry,
   ProtobufProfile,
   ThriftProfile,
 } from "../../../../../shared/types";
 import {
   formatChangePatch,
+  historyToProduceDraft,
   isBinaryLikeFormat,
   isJsonLikeFormat,
+  produceDraftToHistory,
   resolveProducePayload,
   validateProduceValue,
   type ProduceDraftShape,
+  type ProduceDraftSnapshot,
 } from "../kafkaProduce";
 
 function draft(overrides: Partial<ProduceDraftShape> = {}): ProduceDraftShape {
@@ -215,5 +219,110 @@ describe("resolveProducePayload", () => {
         catalog,
       ).error,
     ).toBe("Selected Protobuf profile not found");
+  });
+});
+
+function snapshot(
+  overrides: Partial<ProduceDraftSnapshot> = {},
+): ProduceDraftSnapshot {
+  return {
+    key: "k1",
+    format: "json",
+    value: '{"a":1}',
+    thriftProfileId: "",
+    avroProfileId: "",
+    protobufProfileId: "",
+    headers: [{ key: "trace", value: "abc" }],
+    ...overrides,
+  };
+}
+
+describe("produceDraftToHistory", () => {
+  it("captures the draft and send metadata for the registry", () => {
+    const entry = produceDraftToHistory(snapshot(), {
+      connectionId: "conn-1",
+      topic: "orders",
+      kind: "single",
+    });
+    expect(entry).toEqual({
+      connectionId: "conn-1",
+      topic: "orders",
+      kind: "single",
+      key: "k1",
+      value: '{"a":1}',
+      format: "json",
+      headers: { trace: "abc" },
+      thriftProfileId: "",
+      avroProfileId: "",
+      protobufProfileId: "",
+    });
+  });
+
+  it("normalizes an empty key and empty headers", () => {
+    const entry = produceDraftToHistory(
+      snapshot({ key: "", headers: [{ key: "  ", value: "x" }] }),
+      { connectionId: "conn-1", topic: "orders", kind: "single" },
+    );
+    expect(entry.key).toBeNull();
+    expect(entry.headers).toEqual({});
+  });
+
+  it("includes batch settings for batch requests", () => {
+    const entry = produceDraftToHistory(snapshot(), {
+      connectionId: "conn-1",
+      topic: "orders",
+      kind: "batch",
+      count: 1000,
+      threads: 4,
+      batchSize: 250,
+    });
+    expect(entry).toMatchObject({
+      kind: "batch",
+      count: 1000,
+      threads: 4,
+      batchSize: 250,
+    });
+  });
+});
+
+describe("historyToProduceDraft", () => {
+  const entry: KafkaProduceHistoryEntry = {
+    connectionId: "conn-1",
+    topic: "orders",
+    kind: "single",
+    key: "k1",
+    value: '{"a":1}',
+    format: "avro",
+    headers: { trace: "abc", region: "eu" },
+    thriftProfileId: "",
+    avroProfileId: "a1",
+    protobufProfileId: "",
+    sentCount: 3,
+    updatedAt: 1,
+  };
+
+  it("restores key, format, value, profiles and headers", () => {
+    expect(historyToProduceDraft(entry)).toEqual({
+      key: "k1",
+      format: "avro",
+      value: '{"a":1}',
+      thriftProfileId: "",
+      avroProfileId: "a1",
+      protobufProfileId: "",
+      headers: [
+        { key: "trace", value: "abc" },
+        { key: "region", value: "eu" },
+      ],
+    });
+  });
+
+  it("falls back to an empty key and no headers", () => {
+    const restored = historyToProduceDraft({
+      ...entry,
+      key: null,
+      headers: {},
+    });
+    expect(restored.key).toBe("");
+    expect(restored.headers).toEqual([]);
   });
 });

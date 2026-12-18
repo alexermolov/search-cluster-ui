@@ -6,6 +6,7 @@ import type {
   StoredKafkaConnection,
   KafkaPartitionInfo,
   KafkaConsumerGroupInfo,
+  KafkaProduceHistoryEntry,
 } from "../../../../shared/types";
 import type {
   KafkaBatchProduceInput,
@@ -44,6 +45,11 @@ import {
   type KafkaProduceDraft,
   EMPTY_KAFKA_PRODUCE_DRAFT,
 } from "./KafkaProduceDialog";
+import { KafkaProduceHistoryDialog } from "./KafkaProduceHistoryDialog";
+import {
+  historyToProduceDraft,
+  produceDraftToHistory,
+} from "./kafkaProduce";
 import { KafkaTopicDetailDialog } from "./KafkaTopicDetailDialog";
 import { KafkaConsumerDetails } from "./KafkaConsumerDetails";
 import { useKafkaProfiles } from "./useKafkaProfiles";
@@ -132,6 +138,12 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   const [produceDraft, setProduceDraft] = useState<KafkaProduceDraft>(
     EMPTY_KAFKA_PRODUCE_DRAFT,
   );
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyEntries, setHistoryEntries] = useState<
+    KafkaProduceHistoryEntry[]
+  >([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [batchProducing, setBatchProducing] = useState(false);
   const [batchDraft, setBatchDraft] = useState<KafkaBatchProduceDraft>({
     ...EMPTY_KAFKA_PRODUCE_DRAFT,
@@ -169,6 +181,101 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
     },
     [],
   );
+  const loadHistory = useCallback(async (): Promise<void> => {
+    if (!activeId) return;
+    setLoadingHistory(true);
+    setHistoryError(null);
+    try {
+      setHistoryEntries(await api.listKafkaProduceHistory(activeId));
+    } catch (reason) {
+      setHistoryError(errorMessage(reason));
+    } finally {
+      setLoadingHistory(false);
+    }
+  }, [activeId]);
+  const openHistory = useCallback(() => {
+    setHistoryOpen(true);
+    void loadHistory();
+  }, [loadHistory]);
+  const prefillFromHistory = useCallback(
+    async (topic: string): Promise<void> => {
+      if (!activeId || !topic) return;
+      try {
+        const entries = await api.listKafkaProduceHistory(activeId);
+        const entry = entries.find((item) => item.topic === topic);
+        if (!entry) return;
+        const draft = historyToProduceDraft(entry);
+        setProduceDraft(draft);
+        setBatchDraft((current) => ({
+          ...current,
+          ...draft,
+          ...(entry.kind === "batch"
+            ? {
+                count: entry.count ?? current.count,
+                threads: entry.threads ?? current.threads,
+                batchSize: entry.batchSize ?? current.batchSize,
+              }
+            : {}),
+        }));
+      } catch {
+        // History is best-effort; a missing registry never blocks producing.
+      }
+    },
+    [activeId],
+  );
+  const openProduceDialog = useCallback(() => {
+    if (!selectedTopic) return;
+    setProducing(true);
+    void prefillFromHistory(selectedTopic);
+  }, [selectedTopic, prefillFromHistory]);
+  const openBatchProduceDialog = useCallback(() => {
+    if (!selectedTopic) return;
+    setBatchProducing(true);
+    void prefillFromHistory(selectedTopic);
+  }, [selectedTopic, prefillFromHistory]);
+  const restoreHistoryEntry = useCallback(
+    (entry: KafkaProduceHistoryEntry) => {
+      const draft = historyToProduceDraft(entry);
+      setSelectedTopic(entry.topic);
+      if (entry.kind === "batch") {
+        setBatchDraft((current) => ({
+          ...current,
+          ...draft,
+          count: entry.count ?? current.count,
+          threads: entry.threads ?? current.threads,
+          batchSize: entry.batchSize ?? current.batchSize,
+        }));
+        setBatchProducing(true);
+      } else {
+        setProduceDraft(draft);
+        setProducing(true);
+      }
+      setHistoryOpen(false);
+    },
+    [],
+  );
+  const deleteHistoryEntry = useCallback(
+    async (entry: KafkaProduceHistoryEntry): Promise<void> => {
+      if (!activeId) return;
+      try {
+        await api.deleteKafkaProduceHistory(activeId, entry.topic);
+        await loadHistory();
+      } catch (reason) {
+        setHistoryError(errorMessage(reason));
+      }
+    },
+    [activeId, loadHistory],
+  );
+  const clearHistory = useCallback(async (): Promise<void> => {
+    if (!activeId) return;
+    if (!window.confirm("Clear produce history for this connection?")) return;
+    try {
+      await api.clearKafkaProduceHistory(activeId);
+      await loadHistory();
+    } catch (reason) {
+      setHistoryError(errorMessage(reason));
+    }
+  }, [activeId, loadHistory]);
 
   const active =
     connections.find((connection) => connection.id === activeId) ?? null;
@@ -694,6 +801,20 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
     if (!active) throw new Error("No Kafka connection selected");
     setError(null);
     await api.produceKafkaMessage(active.id, input);
+    void api
+      .recordKafkaProduceHistory(
+        produceDraftToHistory(produceDraft, {
+          connectionId: active.id,
+          topic: input.topic,
+          kind: "single",
+        }),
+      )
+      .then(() => {
+        if (historyOpen) void loadHistory();
+      })
+      .catch(() => {
+        // The event was delivered; history persistence is best-effort.
+      });
     addToast(`Event sent to "${input.topic}"`, "success");
   }
   async function produceBatch(input: KafkaBatchProduceInput): Promise<{
@@ -705,6 +826,23 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
     if (!active) throw new Error("No Kafka connection selected");
     setError(null);
     const result = await api.produceKafkaBatch(active.id, input);
+    void api
+      .recordKafkaProduceHistory(
+        produceDraftToHistory(batchDraft, {
+          connectionId: active.id,
+          topic: input.topic,
+          kind: "batch",
+          count: batchDraft.count,
+          threads: batchDraft.threads,
+          batchSize: batchDraft.batchSize,
+        }),
+      )
+      .then(() => {
+        if (historyOpen) void loadHistory();
+      })
+      .catch(() => {
+        // The batch was delivered; history persistence is best-effort.
+      });
     addToast(
       `Batch sent: ${result.sent.toLocaleString()} messages in ${result.tookMs}ms`,
       "success",
@@ -731,7 +869,10 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
       () => setCreatingTopic(true),
       [setCreatingTopic],
     ),
-    onProduceMessage: useCallback(() => setProducing(true), [setProducing]),
+    onProduceMessage: useCallback(
+      () => openProduceDialog(),
+      [openProduceDialog],
+    ),
     onOpenTopicDetail: useCallback(() => {
       if (selectedTopic) void openTopicDetail(selectedTopic);
     }, [selectedTopic, openTopicDetail]),
@@ -790,6 +931,9 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
           </div>
           {active && (
             <div className="ws-actions">
+              <button className="btn" onClick={openHistory}>
+                Produce history
+              </button>
               <button
                 className="btn"
                 onClick={() =>
@@ -914,8 +1058,8 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
                     onOpenDetail: () => {
                       if (selectedTopic) void openTopicDetail(selectedTopic);
                     },
-                    onProduce: () => setProducing(true),
-                    onBatchProduce: () => setBatchProducing(true),
+                    onProduce: openProduceDialog,
+                    onBatchProduce: openBatchProduceDialog,
                   }}
                   decode={{
                     format: decodeFormat,
@@ -1032,6 +1176,19 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
           loadingConsumerGroups={loadingConsumerGroups}
           onClose={() => setDetailTopic(null)}
           onRefresh={() => void openTopicDetail(detailTopic)}
+        />
+      )}
+      {historyOpen && active && (
+        <KafkaProduceHistoryDialog
+          connectionName={active.name}
+          entries={historyEntries}
+          loading={loadingHistory}
+          error={historyError}
+          onClose={() => setHistoryOpen(false)}
+          onRefresh={() => void loadHistory()}
+          onRestore={restoreHistoryEntry}
+          onDelete={(entry) => void deleteHistoryEntry(entry)}
+          onClear={() => void clearHistory()}
         />
       )}
       {importOpen && (

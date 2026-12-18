@@ -24,6 +24,7 @@ import {
 import type {
   ConnectionConfig,
   KafkaConnectionInput,
+  KafkaProduceHistoryInput,
   RedisConnectionInput,
   RedisKeySaveInput,
   StoredConnection,
@@ -32,6 +33,7 @@ import { createClient, type ClusterClient } from './clients'
 import { hitsToCsv, hitsToJson } from './exporters'
 import type { ConnectionStore } from './store/connections'
 import type { KafkaConnectionStore } from './store/kafka-connections'
+import type { KafkaProduceHistoryStore } from './store/kafka-produce-history'
 import type { RedisConnectionStore } from './store/redis-connections'
 import {
   KafkaClientCache,
@@ -212,6 +214,7 @@ export function registerIpcHandlers(
   kafkaStore: KafkaConnectionStore,
   redisStore: RedisConnectionStore,
   postmanStore: PostmanCollectionStore,
+  produceHistoryStore: KafkaProduceHistoryStore,
 ): { kafkaCache: KafkaClientCache } {
   const cache = new ClientCache()
   const clientFor = (id: string): ClusterClient => cache.get(id, store.list())
@@ -239,6 +242,7 @@ export function registerIpcHandlers(
   )
   ipcMain.handle(IPC.KafkaConnectionsDelete, (_e, id: string) => {
     kafkaStore.delete(id)
+    produceHistoryStore.clear(id)
     kafkaCache.drop(id)
   })
   ipcMain.handle(IPC.KafkaConnectionsTest, (_e, input: KafkaConnectionInput) =>
@@ -282,6 +286,18 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC.KafkaBatchProduce, (_e, id: string, input: KafkaBatchProduceInput) =>
     produceKafkaBatch(kafkaCache, kafkaConfigFor(id), input),
   )
+  ipcMain.handle(IPC.KafkaProduceHistoryList, (_e, connectionId?: string) =>
+    produceHistoryStore.list(connectionId),
+  )
+  ipcMain.handle(IPC.KafkaProduceHistoryRecord, (_e, input: KafkaProduceHistoryInput) =>
+    produceHistoryStore.record(input),
+  )
+  ipcMain.handle(IPC.KafkaProduceHistoryDelete, (_e, connectionId: string, topic: string) => {
+    produceHistoryStore.delete(connectionId, topic)
+  })
+  ipcMain.handle(IPC.KafkaProduceHistoryClear, (_e, connectionId: string) => {
+    produceHistoryStore.clear(connectionId)
+  })
   ipcMain.handle(IPC.KafkaThriftContractOpen, async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog({
       properties: ['openFile'],

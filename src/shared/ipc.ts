@@ -25,6 +25,8 @@ import type {
   StoredKafkaConnection,
   KafkaPartitionInfo,
   KafkaConsumerGroupInfo,
+  KafkaProduceHistoryEntry,
+  KafkaProduceHistoryInput,
   RedisClusterNodeInfo,
   RedisConnectionInput,
   RedisKeyDetail,
@@ -111,6 +113,10 @@ export const IPC = {
   KafkaSearchProgress: 'kafka:search-progress',
   KafkaMessageProduce: 'kafka:message-produce',
   KafkaBatchProduce: 'kafka:batch-produce',
+  KafkaProduceHistoryList: 'kafka:produce-history-list',
+  KafkaProduceHistoryRecord: 'kafka:produce-history-record',
+  KafkaProduceHistoryDelete: 'kafka:produce-history-delete',
+  KafkaProduceHistoryClear: 'kafka:produce-history-clear',
   KafkaThriftContractOpen: 'kafka:thrift-contract-open',
   KafkaThriftParse: 'kafka:thrift-parse',
   KafkaThriftDecode: 'kafka:thrift-decode',
@@ -485,6 +491,11 @@ export interface ElectronApi {
   ): Promise<KafkaSearchResult>
   produceKafkaMessage(connectionId: string, input: KafkaMessageProduceInput): Promise<void>
   produceKafkaBatch(connectionId: string, input: KafkaBatchProduceInput): Promise<{ sent: number; failed: number; errors: string[]; tookMs: number }>
+  /** Produce history registry: last request per connection + topic. */
+  listKafkaProduceHistory(connectionId?: string): Promise<KafkaProduceHistoryEntry[]>
+  recordKafkaProduceHistory(input: KafkaProduceHistoryInput): Promise<KafkaProduceHistoryEntry>
+  deleteKafkaProduceHistory(connectionId: string, topic: string): Promise<void>
+  clearKafkaProduceHistory(connectionId: string): Promise<void>
   openKafkaThriftContract(): Promise<{ path: string; content: string } | null>
   parseThriftIDL(idl: string): Promise<string[]>
   decodeKafkaThrift(valueBase64: string, idl: string, structName: string, protocol?: 'binary' | 'compact'): Promise<unknown>

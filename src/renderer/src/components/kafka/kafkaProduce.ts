@@ -1,8 +1,16 @@
 import type {
   AvroProfile,
+  KafkaProduceHistoryEntry,
+  KafkaProduceHistoryInput,
+  KafkaProduceKind,
   ProtobufProfile,
   ThriftProfile,
 } from "../../../../shared/types";
+import {
+  headersToRecord,
+  recordToHeaders,
+  type KafkaHeader,
+} from "./KafkaHeadersEditor";
 
 export type ProduceFormat =
   | "raw"
@@ -19,6 +27,63 @@ export interface ProduceDraftShape {
   thriftProfileId: string;
   avroProfileId: string;
   protobufProfileId: string;
+}
+
+/** Draft fields needed to record or restore a produce request. */
+export interface ProduceDraftSnapshot extends ProduceDraftShape {
+  key: string;
+  headers: KafkaHeader[];
+}
+
+/** Builds the registry payload for a draft sent to one topic. */
+export function produceDraftToHistory(
+  draft: ProduceDraftSnapshot,
+  {
+    connectionId,
+    topic,
+    kind,
+    count,
+    threads,
+    batchSize,
+  }: {
+    connectionId: string;
+    topic: string;
+    kind: KafkaProduceKind;
+    count?: number;
+    threads?: number;
+    batchSize?: number;
+  },
+): KafkaProduceHistoryInput {
+  return {
+    connectionId,
+    topic,
+    kind,
+    key: draft.key || null,
+    value: draft.value,
+    format: draft.format,
+    headers: headersToRecord(draft.headers) ?? {},
+    thriftProfileId: draft.thriftProfileId,
+    avroProfileId: draft.avroProfileId,
+    protobufProfileId: draft.protobufProfileId,
+    ...(count !== undefined ? { count } : {}),
+    ...(threads !== undefined ? { threads } : {}),
+    ...(batchSize !== undefined ? { batchSize } : {}),
+  };
+}
+
+/** Restores a registry entry into a produce draft. */
+export function historyToProduceDraft(
+  entry: KafkaProduceHistoryEntry,
+): ProduceDraftSnapshot {
+  return {
+    key: entry.key ?? "",
+    format: entry.format,
+    value: entry.value,
+    thriftProfileId: entry.thriftProfileId ?? "",
+    avroProfileId: entry.avroProfileId ?? "",
+    protobufProfileId: entry.protobufProfileId ?? "",
+    headers: recordToHeaders(entry.headers),
+  };
 }
 
 export interface ProducePayload {

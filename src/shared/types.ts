@@ -472,3 +472,47 @@ export interface ProtobufProfile {
   proto: string
   messageName: string
 }
+
+/** Encoding used by the Kafka producer when sending a message value. */
+export type KafkaProduceFormat =
+  | 'raw'
+  | 'json'
+  | 'base64'
+  | 'hex'
+  | 'thrift'
+  | 'avro'
+  | 'protobuf'
+
+/** Kind of produce request recorded in the history registry. */
+export type KafkaProduceKind = 'single' | 'batch'
+
+/**
+ * Last produce request sent to one topic of one Kafka connection.
+ * The registry is keyed by connection + topic, so every topic keeps exactly
+ * one entry: the most recent request with its body, headers and settings.
+ */
+export interface KafkaProduceHistoryEntry {
+  connectionId: string
+  topic: string
+  kind: KafkaProduceKind
+  key: string | null
+  value: string
+  format: KafkaProduceFormat
+  headers: Record<string, string>
+  thriftProfileId: string
+  avroProfileId: string
+  protobufProfileId: string
+  /** Batch only: requested message count, worker threads and batch size. */
+  count?: number
+  threads?: number
+  batchSize?: number
+  /** How many times a request has been sent to this topic. */
+  sentCount: number
+  updatedAt: number
+}
+
+/** Produce history entry as supplied by the renderer (timestamps/counters are server-owned). */
+export type KafkaProduceHistoryInput = Omit<
+  KafkaProduceHistoryEntry,
+  'sentCount' | 'updatedAt'
+>

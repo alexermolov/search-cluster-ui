@@ -3,6 +3,7 @@ import { app, BrowserWindow } from 'electron'
 import { registerIpcHandlers } from './ipc'
 import { ConnectionStore } from './store/connections'
 import { KafkaConnectionStore } from './store/kafka-connections'
+import { KafkaProduceHistoryStore } from './store/kafka-produce-history'
 import { RedisConnectionStore } from './store/redis-connections'
 import { PostmanCollectionStore } from './store/postman'
 import { disconnectRedisClients } from './redis'
@@ -46,6 +47,7 @@ app.whenReady().then(() => {
     new KafkaConnectionStore(),
     new RedisConnectionStore(),
     new PostmanCollectionStore(),
+    new KafkaProduceHistoryStore(),
   )
 
   createMainWindow()

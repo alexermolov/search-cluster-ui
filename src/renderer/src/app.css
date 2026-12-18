@@ -1190,6 +1190,200 @@ body {
     overflow: auto;
 }
 
+.kafka-history-modal {
+    width: min(980px, 96vw);
+    max-height: 88vh;
+    min-height: 420px;
+    overflow: hidden;
+}
+
+.kafka-history-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.kafka-history-header h2 {
+    margin: 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 15px;
+}
+
+.kafka-history-intro {
+    font-size: 12px;
+}
+
+.kafka-history-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.kafka-history-toolbar .input {
+    max-width: 260px;
+}
+
+.kafka-history-body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(220px, 300px) 1fr;
+    gap: 14px;
+    overflow: hidden;
+}
+
+.kafka-history-list {
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border-right: 1px solid var(--border);
+    padding-right: 10px;
+}
+
+.kafka-history-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+}
+
+.kafka-history-row:hover {
+    background: var(--bg-elevated);
+}
+
+.kafka-history-row.active {
+    background: var(--bg-elevated);
+    border-color: var(--accent);
+}
+
+.kafka-history-row-main {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+}
+
+.kafka-history-topic {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+}
+
+.kafka-history-kind {
+    flex: none;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-dim);
+}
+
+.kafka-history-kind.kind-batch {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.kafka-history-row-meta {
+    font-size: 11px;
+}
+
+.kafka-history-detail {
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-right: 4px;
+}
+
+.kafka-history-meta {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 8px 18px;
+}
+
+.kafka-history-meta > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.kafka-history-meta .muted {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.kafka-history-meta strong {
+    font-size: 12px;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.kafka-history-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.kafka-history-headers {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.kafka-history-header-row {
+    display: grid;
+    grid-template-columns: minmax(120px, 220px) 1fr;
+    gap: 10px;
+    font-size: 12px;
+}
+
+.kafka-history-header-row .muted {
+    overflow-wrap: anywhere;
+}
+
+.kafka-history-value-wrap {
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px;
+    max-height: 320px;
+    overflow: auto;
+}
+
+.kafka-history-value {
+    margin: 0;
+    font: 12px/1.5 var(--mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.kafka-history-placeholder {
+    padding: 18px;
+    text-align: center;
+}
+
 .kafka-produce-editor {
     flex: 1;
     min-height: 0;

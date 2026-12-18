@@ -120,6 +120,14 @@ const api: ElectronApi = {
     ipcRenderer.invoke(IPC.KafkaMessageProduce, connectionId, input),
   produceKafkaBatch: (connectionId, input) =>
     ipcRenderer.invoke(IPC.KafkaBatchProduce, connectionId, input),
+  listKafkaProduceHistory: (connectionId) =>
+    ipcRenderer.invoke(IPC.KafkaProduceHistoryList, connectionId),
+  recordKafkaProduceHistory: (input) =>
+    ipcRenderer.invoke(IPC.KafkaProduceHistoryRecord, input),
+  deleteKafkaProduceHistory: (connectionId, topic) =>
+    ipcRenderer.invoke(IPC.KafkaProduceHistoryDelete, connectionId, topic),
+  clearKafkaProduceHistory: (connectionId) =>
+    ipcRenderer.invoke(IPC.KafkaProduceHistoryClear, connectionId),
   openKafkaThriftContract: () =>
     ipcRenderer.invoke(IPC.KafkaThriftContractOpen),
   parseThriftIDL: (idl) => ipcRenderer.invoke(IPC.KafkaThriftParse, idl),
