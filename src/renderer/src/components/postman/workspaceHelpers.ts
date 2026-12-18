@@ -200,7 +200,7 @@ export function joinScripts(scripts: Array<string | undefined>): string {
 }
 
 export function defaultSettings(): HttpRequestSettings {
-  return { verifyTls: true, timeoutMs: DEFAULT_HTTP_TIMEOUT_MS };
+  return { verifyTls: false, timeoutMs: DEFAULT_HTTP_TIMEOUT_MS };
 }
 
 export function inheritedAuthFor(

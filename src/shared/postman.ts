@@ -217,7 +217,7 @@ export function emptyHttpRequest(): HttpRequestDef {
     headers: [],
     body: { mode: 'none' },
     auth: { mode: 'none' },
-    settings: { verifyTls: true, timeoutMs: DEFAULT_HTTP_TIMEOUT_MS },
+    settings: { verifyTls: false, timeoutMs: DEFAULT_HTTP_TIMEOUT_MS },
     inheritSettings: true,
   }
 }
@@ -251,7 +251,7 @@ export function createPostmanCollection(name: string): PostmanCollection {
     description: '',
     variables: [],
     auth: { mode: 'none' },
-    settings: { verifyTls: true, timeoutMs: DEFAULT_HTTP_TIMEOUT_MS },
+    settings: { verifyTls: false, timeoutMs: DEFAULT_HTTP_TIMEOUT_MS },
     items: [],
     createdAt: now,
     updatedAt: now,
