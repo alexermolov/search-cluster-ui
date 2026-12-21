@@ -185,6 +185,8 @@ const api: ElectronApi = {
     ipcRenderer.invoke(IPC.PostmanCollectionDelete, id),
   importPostmanCollections: () =>
     ipcRenderer.invoke(IPC.PostmanCollectionsImport),
+  importPostmanCollectionsJson: (text: string) =>
+    ipcRenderer.invoke(IPC.PostmanCollectionsImportJson, text),
   exportPostmanCollection: (id) =>
     ipcRenderer.invoke(IPC.PostmanCollectionExport, id),
   getPostmanGlobals: () => ipcRenderer.invoke(IPC.PostmanGlobalsGet),

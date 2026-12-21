@@ -1,3 +1,4 @@
+import { useState, useEffect, useRef } from "react";
 import type { PostmanCollection } from "../../../../shared/postman";
 import { CollectionTree } from "./CollectionTree";
 
@@ -17,6 +18,7 @@ export interface PostmanSidebarProps {
   onNewRequest: () => void;
   onNewCollection: () => void;
   onImportCollections: () => void;
+  onImportCollectionsJson: () => void;
   onSelectRequest: (collectionId: string, requestId: string) => void;
   onToggleCollection: (collectionId: string) => void;
   onToggleFolder: (folderId: string) => void;
@@ -40,6 +42,91 @@ export interface PostmanSidebarProps {
   onRunCollection: (collectionId: string) => void;
 }
 
+interface SidebarImportRowProps {
+  onNewCollection: () => void;
+  onImportCollections: () => void;
+  onImportCollectionsJson: () => void;
+}
+
+function SidebarImportRow({
+  onNewCollection,
+  onImportCollections,
+  onImportCollectionsJson,
+}: SidebarImportRowProps) {
+  const [importMenuOpen, setImportMenuOpen] = useState(false);
+  const importMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!importMenuOpen) return;
+    function onDocClick(e: MouseEvent) {
+      if (
+        importMenuRef.current &&
+        !importMenuRef.current.contains(e.target as Node)
+      ) {
+        setImportMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [importMenuOpen]);
+
+  return (
+    <div className="product-row">
+      <button
+        type="button"
+        className="btn btn-block"
+        onClick={onNewCollection}
+      >
+        New collection
+      </button>
+      <div className="import-dropdown-wrap" ref={importMenuRef}>
+        <div className="btn-group">
+          <button
+            type="button"
+            className="btn"
+            title="Import Postman collections or .http files"
+            onClick={onImportCollections}
+          >
+            Import
+          </button>
+          <button
+            type="button"
+            className="btn btn-arrow"
+            title="Import options"
+            onClick={() => setImportMenuOpen((v) => !v)}
+          >
+            ▼
+          </button>
+        </div>
+        {importMenuOpen && (
+          <div className="dropdown import-menu-dropdown">
+            <button
+              type="button"
+              className="dropdown-item"
+              onClick={() => {
+                setImportMenuOpen(false);
+                onImportCollections();
+              }}
+            >
+              Import from file…
+            </button>
+            <button
+              type="button"
+              className="dropdown-item"
+              onClick={() => {
+                setImportMenuOpen(false);
+                onImportCollectionsJson();
+              }}
+            >
+              Paste JSON
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function PostmanSidebar({
   sidebarWidth,
   loading,
@@ -56,6 +143,7 @@ export function PostmanSidebar({
   onNewRequest,
   onNewCollection,
   onImportCollections,
+  onImportCollectionsJson,
   onSelectRequest,
   onToggleCollection,
   onToggleFolder,
@@ -131,19 +219,11 @@ export function PostmanSidebar({
           + New request
         </button>
       </div>
-      <div className="product-row">
-        <button type="button" className="btn btn-block" onClick={onNewCollection}>
-          New collection
-        </button>
-        <button
-          type="button"
-          className="btn"
-          title="Import Postman collections or .http files"
-          onClick={onImportCollections}
-        >
-          Import
-        </button>
-      </div>
+      <SidebarImportRow
+        onNewCollection={onNewCollection}
+        onImportCollections={onImportCollections}
+        onImportCollectionsJson={onImportCollectionsJson}
+      />
 
       <div className="sidebar-label">Collections</div>
       <div className="conn-list postman-collections">

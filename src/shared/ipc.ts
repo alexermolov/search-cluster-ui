@@ -149,6 +149,7 @@ export const IPC = {
   PostmanCollectionSave: 'postman:collection-save',
   PostmanCollectionDelete: 'postman:collection-delete',
   PostmanCollectionsImport: 'postman:collections-import',
+  PostmanCollectionsImportJson: 'postman:collections-import-json',
   PostmanCollectionExport: 'postman:collection-export',
   PostmanGlobalsGet: 'postman:globals-get',
   PostmanGlobalsSave: 'postman:globals-save',
@@ -544,6 +545,8 @@ export interface ElectronApi {
    * `@variables`) into a single collection each.
    */
   importPostmanCollections(): Promise<PostmanCollection[]>
+  /** Import a Postman collection from a raw JSON string. */
+  importPostmanCollectionsJson(text: string): Promise<PostmanCollection[]>
   /** Save one collection as a Postman Collection v2.1 JSON file. */
   exportPostmanCollection(id: string): Promise<string | null>
   /** Application-wide variables shared by every collection. */

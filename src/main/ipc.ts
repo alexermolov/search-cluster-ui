@@ -851,6 +851,41 @@ export function registerIpcHandlers(
       postmanStore.save(cloneCollectionWithNewIds(collection)),
     )
   })
+  ipcMain.handle(IPC.PostmanCollectionsImportJson, async (_e, text: string) => {
+    let raw: unknown
+    try {
+      raw = JSON.parse(text)
+    } catch (jsonError) {
+      try {
+        raw = loadYaml(text)
+      } catch {
+        throw new Error(
+          `Could not parse text as JSON or YAML: ${jsonError instanceof Error ? jsonError.message : String(jsonError)}`,
+        )
+      }
+    }
+
+    const entries: unknown[] =
+      isPlainObject(raw) &&
+      Array.isArray((raw as { collections?: unknown[] }).collections)
+        ? (raw as { collections: unknown[] }).collections
+        : isPlainObject(raw)
+          ? [raw]
+          : []
+
+    const parsed: PostmanCollection[] = []
+    for (const entry of entries) {
+      if (isOpenApiDocument(entry)) {
+        parsed.push(parseOpenApiDocument(entry))
+      } else if (isPlainObject(entry)) {
+        parsed.push(parsePostmanCollection(entry))
+      }
+    }
+
+    return parsed.map((collection) =>
+      postmanStore.save(cloneCollectionWithNewIds(collection)),
+    )
+  })
   ipcMain.handle(IPC.PostmanCollectionExport, async (_e, id: string) => {
     const collection = postmanStore.get(id)
     if (!collection) throw new Error(`Postman collection "${id}" not found`)

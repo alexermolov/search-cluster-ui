@@ -44,6 +44,7 @@ import { CollectionRunnerDialog } from "./CollectionRunnerDialog";
 import { PostmanHeader } from "./PostmanHeader";
 import { PostmanSidebar } from "./PostmanSidebar";
 import { WebSocketDialog } from "./WebSocketDialog";
+import { ImportJsonDialog } from "./ImportJsonDialog";
 import {
   WorkspaceDialogs,
   type ContainerEditorState,
@@ -137,6 +138,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const [runnerCollectionId, setRunnerCollectionId] = useState<string | null>(
     null,
   );
+  const [importJsonOpen, setImportJsonOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(() =>
     clampSidebarWidth(loadLayout().sidebarWidth ?? DEFAULT_SIDEBAR_WIDTH),
   );
@@ -989,6 +991,30 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     }
   }
 
+  async function importCollectionsJson(text: string): Promise<void> {
+    try {
+      const imported = await api.importPostmanCollectionsJson(text);
+      if (imported.length === 0) return;
+      commit([...collectionsRef.current, ...imported]);
+      setExpanded((previous) => {
+        const next = new Set(previous);
+        for (const id of allFolderIds(imported)) next.add(id);
+        return next;
+      });
+      const firstCollection = imported[0];
+      setActiveCollectionId(firstCollection.id);
+      const firstRequest = flattenRequests(firstCollection.items)[0];
+      if (firstRequest) {
+        selectRequest(firstCollection.id, firstRequest.id);
+      }
+      addToast(
+        `Imported ${imported.length} collection${imported.length === 1 ? "" : "s"} from JSON`,
+      );
+    } catch (error) {
+      addToast(`Import failed: ${errorMessage(error)}`, "error");
+    }
+  }
+
   async function exportCollection(collectionId: string): Promise<void> {
     try {
       const filePath = await api.exportPostmanCollection(collectionId);
@@ -1237,6 +1263,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
           onNewRequest={newRequest}
           onNewCollection={newCollection}
           onImportCollections={() => void importCollections()}
+          onImportCollectionsJson={() => setImportJsonOpen(true)}
           onSelectRequest={selectRequest}
           onToggleCollection={toggleCollection}
           onToggleFolder={toggleFolder}
@@ -1440,6 +1467,13 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         }}
         onHistory={(payload) => setHistory(pushHistory(payload))}
       />
+
+      {importJsonOpen && (
+        <ImportJsonDialog
+          onImport={(text) => void importCollectionsJson(text)}
+          onClose={() => setImportJsonOpen(false)}
+        />
+      )}
     </>
   );
 }

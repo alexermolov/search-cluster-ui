@@ -6216,3 +6216,38 @@ button.dropdown-item {
         flex: 1;
     }
 }
+
+/* Postman Import Split Button */
+.import-dropdown-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+
+.btn-group {
+    display: inline-flex;
+}
+
+.btn-group .btn:first-child {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+.btn-group .btn:last-child {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    border-left: 1px solid var(--border);
+    padding-left: 6px;
+    padding-right: 6px;
+    font-size: 10px;
+}
+
+.import-menu-dropdown {
+    min-width: 180px;
+    left: auto;
+    right: 0;
+}
+
+.import-json-modal {
+    width: 720px;
+}
