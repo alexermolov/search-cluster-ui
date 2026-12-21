@@ -37,6 +37,7 @@ export interface PostmanSidebarProps {
   onDeleteCollection: (collectionId: string) => void;
   onDeleteNode: (collectionId: string, nodeId: string) => void;
   onExportCollection: (collectionId: string) => void;
+  onRunCollection: (collectionId: string) => void;
 }
 
 export function PostmanSidebar({
@@ -69,6 +70,7 @@ export function PostmanSidebar({
   onDeleteCollection,
   onDeleteNode,
   onExportCollection,
+  onRunCollection,
 }: PostmanSidebarProps) {
   return (
     <aside className="sidebar postman-sidebar" style={{ width: sidebarWidth }}>
@@ -168,6 +170,7 @@ export function PostmanSidebar({
             onDeleteCollection={onDeleteCollection}
             onDeleteNode={onDeleteNode}
             onExportCollection={onExportCollection}
+            onRunCollection={onRunCollection}
           />
         )}
       </div>

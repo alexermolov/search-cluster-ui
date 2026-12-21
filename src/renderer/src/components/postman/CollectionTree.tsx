@@ -135,6 +135,12 @@ export function CollectionTree({ collections, ...handlers }: Props) {
                 ⚙
               </ActionButton>
               <ActionButton
+                title="Run collection"
+                onClick={stop(() => handlers.onRunCollection(collection.id))}
+              >
+                ▶
+              </ActionButton>
+              <ActionButton
                 title="Export collection"
                 onClick={stop(() => handlers.onExportCollection(collection.id))}
               >

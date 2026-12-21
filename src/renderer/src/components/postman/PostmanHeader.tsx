@@ -11,6 +11,7 @@ export interface PostmanHeaderProps {
   onEnvironmentChange: (id: string | null) => void;
   onOpenCurl: () => void;
   onOpenWebSocket: () => void;
+  onOpenRunner: () => void;
   onRenameSelected: () => void;
   onCurlFormatChange: (format: CurlFormat) => void;
   onCopyCurl: (format: CurlFormat) => void;
@@ -26,6 +27,7 @@ export function PostmanHeader({
   onEnvironmentChange,
   onOpenCurl,
   onOpenWebSocket,
+  onOpenRunner,
   onRenameSelected,
   onCurlFormatChange,
   onCopyCurl,
@@ -52,6 +54,14 @@ export function PostmanHeader({
         </select>
         <button type="button" className="btn" onClick={onOpenCurl}>
           Import cURL
+        </button>
+        <button
+          type="button"
+          className="btn"
+          title="Run a whole collection or folder"
+          onClick={onOpenRunner}
+        >
+          Runner
         </button>
         <button type="button" className="btn" onClick={onOpenWebSocket}>
           WebSocket

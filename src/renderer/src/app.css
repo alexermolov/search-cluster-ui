@@ -5837,6 +5837,348 @@ button.dropdown-item {
     align-self: stretch;
 }
 
+/* Collection runner */
+
+.postman-runner-modal {
+    width: 980px;
+    max-height: calc(100vh - 64px);
+}
+
+.postman-runner-config {
+    flex: 1;
+    min-height: 320px;
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr);
+    gap: 18px;
+}
+
+.postman-runner-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.postman-runner-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    min-width: 0;
+}
+
+.postman-runner-field > span {
+    color: var(--text-muted, var(--muted, inherit));
+    font-size: 11px;
+}
+
+.postman-runner-field-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+.postman-runner-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.postman-runner-total {
+    margin-top: auto;
+    padding: 8px 10px;
+    border: 1px solid var(--border-soft, var(--border));
+    border-radius: var(--radius, 6px);
+    background: var(--bg-input, var(--bg-elevated));
+    font-size: 12px;
+}
+
+.postman-runner-checklist {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border-soft, var(--border));
+    border-radius: var(--radius, 6px);
+    background: var(--bg-panel);
+    overflow: hidden;
+}
+
+.postman-runner-checklist-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border-soft, var(--border));
+    font-size: 12px;
+    font-weight: 650;
+}
+
+.postman-runner-checklist-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.postman-runner-checklist-actions .btn {
+    padding: 2px 8px;
+    font-size: 11px;
+}
+
+.postman-runner-checklist-body {
+    flex: 1;
+    min-height: 0;
+    max-height: 420px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    padding: 4px 0;
+}
+
+.postman-runner-check-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.postman-runner-check-row:hover {
+    background: var(--bg-elevated);
+}
+
+.postman-runner-check-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.postman-runner-check-path {
+    flex: none;
+    font-size: 11px;
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.postman-runner-results-wrap {
+    flex: 1;
+    min-height: 320px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.postman-runner-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    padding: 10px 12px;
+    border: 1px solid var(--border-soft, var(--border));
+    border-radius: var(--radius, 6px);
+    background: var(--bg-input, var(--bg-elevated));
+}
+
+.postman-runner-summary-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 60px;
+}
+
+.postman-runner-summary-value {
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.postman-runner-summary-value.is-failed {
+    color: var(--red, var(--danger, #e5484d));
+}
+
+.postman-runner-summary-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    opacity: 0.7;
+}
+
+.postman-runner-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.postman-runner-progress-bar {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--accent, #4c8dff);
+    transition: width 150ms ease;
+}
+
+.postman-runner-progress-text {
+    font-size: 12px;
+}
+
+.postman-runner-note {
+    font-size: 12px;
+    padding: 8px 10px;
+    border-radius: var(--radius, 6px);
+    border: 1px solid var(--border-soft, var(--border));
+    background: var(--bg-input, var(--bg-elevated));
+}
+
+.postman-runner-note.is-warning {
+    border-color: var(--warning, #d9a441);
+    color: var(--warning, #d9a441);
+}
+
+.postman-runner-results {
+    flex: 1;
+    min-height: 0;
+    max-height: 460px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-right: 4px;
+}
+
+.postman-runner-result {
+    border: 1px solid var(--border-soft, var(--border));
+    border-radius: var(--radius, 6px);
+    background: var(--bg-panel);
+    overflow: hidden;
+}
+
+.postman-runner-result.failed {
+    border-color: var(--red, var(--danger, #e5484d));
+}
+
+.postman-runner-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    background: none;
+    border: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.postman-runner-row:hover {
+    background: var(--bg-elevated);
+}
+
+.postman-runner-iteration {
+    flex: none;
+    min-width: 18px;
+    font-size: 11px;
+    opacity: 0.7;
+    text-align: center;
+}
+
+.postman-runner-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+}
+
+.postman-runner-status {
+    flex: none;
+    min-width: 44px;
+    font-size: 12px;
+    font-weight: 650;
+    text-align: right;
+}
+
+.postman-runner-status.ok {
+    color: var(--green, #4fca63);
+}
+
+.postman-runner-status.error {
+    color: var(--red, var(--danger, #e5484d));
+}
+
+.postman-runner-tests,
+.postman-runner-time,
+.postman-runner-size {
+    flex: none;
+    font-size: 11px;
+    opacity: 0.85;
+    font-variant-numeric: tabular-nums;
+}
+
+.postman-runner-tests {
+    min-width: 56px;
+    text-align: right;
+}
+
+.postman-runner-time {
+    min-width: 60px;
+    text-align: right;
+}
+
+.postman-runner-size {
+    min-width: 56px;
+    text-align: right;
+}
+
+.postman-runner-details {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border-top: 1px solid var(--border-soft, var(--border));
+    background: var(--bg-input, var(--bg-elevated));
+}
+
+.postman-runner-error {
+    font-size: 12px;
+    color: var(--red, var(--danger, #e5484d));
+    word-break: break-word;
+}
+
+.postman-runner-url {
+    font-size: 11px;
+    word-break: break-all;
+    opacity: 0.85;
+}
+
+.postman-runner-response,
+.postman-runner-console {
+    font-size: 12px;
+}
+
+.postman-runner-response summary,
+.postman-runner-console summary {
+    cursor: pointer;
+    opacity: 0.85;
+}
+
+.postman-runner-pre {
+    margin: 6px 0 0;
+    max-height: 240px;
+    overflow: auto;
+    padding: 8px 10px;
+    border: 1px solid var(--border-soft, var(--border));
+    border-radius: var(--radius, 6px);
+    background: var(--bg-panel);
+    font-family: var(--mono);
+    font-size: 11px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
 @media (max-width: 850px) {
     .postman-workspace .ws-header {
         align-items: flex-start;
@@ -5854,6 +6196,14 @@ button.dropdown-item {
 
     .postman-variables-modal {
         width: calc(100vw - 48px);
+    }
+
+    .postman-runner-modal {
+        width: calc(100vw - 48px);
+    }
+
+    .postman-runner-config {
+        grid-template-columns: 1fr;
     }
 
     .postman-auth-row {

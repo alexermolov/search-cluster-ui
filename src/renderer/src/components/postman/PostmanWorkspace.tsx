@@ -40,6 +40,7 @@ import type { ContainerEditorValue } from "./CollectionSettingsDialog";
 import { RequestEditor } from "./RequestEditor";
 import type { ScriptTestResult } from "./requestScripts";
 import { ResponsePanel } from "./ResponsePanel";
+import { CollectionRunnerDialog } from "./CollectionRunnerDialog";
 import { PostmanHeader } from "./PostmanHeader";
 import { PostmanSidebar } from "./PostmanSidebar";
 import { WebSocketDialog } from "./WebSocketDialog";
@@ -56,6 +57,7 @@ import {
   loadLegacyActiveEnvironmentId,
   loadLegacyEnvironments,
   loadTreeState,
+  pushHistory,
   removeHistoryEntry,
   saveCookies,
   saveLayout,
@@ -131,6 +133,10 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   );
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [runnerOpen, setRunnerOpen] = useState(false);
+  const [runnerCollectionId, setRunnerCollectionId] = useState<string | null>(
+    null,
+  );
   const [sidebarWidth, setSidebarWidth] = useState(() =>
     clampSidebarWidth(loadLayout().sidebarWidth ?? DEFAULT_SIDEBAR_WIDTH),
   );
@@ -1100,6 +1106,17 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   }
 
   /**************************************************************************
+   * Collection runner
+   **************************************************************************/
+
+  function openRunner(collectionId?: string): void {
+    setRunnerCollectionId(
+      collectionId ?? activeCollectionId ?? selected?.collectionId ?? null,
+    );
+    setRunnerOpen(true);
+  }
+
+  /**************************************************************************
    * Sending
    **************************************************************************/
 
@@ -1141,6 +1158,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     environmentsOpen ||
     cookiesOpen ||
     historyOpen ||
+    runnerOpen ||
     prompt !== null ||
     confirm !== null;
 
@@ -1235,6 +1253,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
           onDeleteCollection={deleteCollection}
           onDeleteNode={deleteNode}
           onExportCollection={(id) => void exportCollection(id)}
+          onRunCollection={(id) => openRunner(id)}
         />
 
         <ResizeHandle
@@ -1255,6 +1274,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
             onEnvironmentChange={(id) => changeActiveEnvironment(id)}
             onOpenCurl={() => setCurlOpen(true)}
             onOpenWebSocket={() => setWsOpen(true)}
+            onOpenRunner={() => openRunner()}
             onRenameSelected={promptRenameSelected}
             onCurlFormatChange={setCurlFormat}
             onCopyCurl={(format) => void copyCurl(format)}
@@ -1401,6 +1421,25 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
       />
 
       <WebSocketDialog open={wsOpen} onClose={() => setWsOpen(false)} />
+
+      <CollectionRunnerDialog
+        open={runnerOpen}
+        onClose={() => setRunnerOpen(false)}
+        collections={collections}
+        initialCollectionId={runnerCollectionId}
+        environments={environments}
+        activeEnvironmentId={activeEnvironmentId}
+        globals={globals}
+        cookies={cookies}
+        onGlobalsChange={updateGlobals}
+        onEnvironmentVariablesChange={updateEnvironmentVariables}
+        onCollectionVariablesChange={updateCollectionVariables}
+        onCookiesChange={(next) => {
+          setCookies(next);
+          saveCookies(next);
+        }}
+        onHistory={(payload) => setHistory(pushHistory(payload))}
+      />
     </>
   );
 }

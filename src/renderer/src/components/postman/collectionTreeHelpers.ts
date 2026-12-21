@@ -27,6 +27,7 @@ export interface TreeHandlers {
   onDeleteCollection: (collectionId: string) => void;
   onDeleteNode: (collectionId: string, nodeId: string) => void;
   onExportCollection: (collectionId: string) => void;
+  onRunCollection: (collectionId: string) => void;
 }
 
 export interface NodeProps {
