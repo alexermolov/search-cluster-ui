@@ -10,6 +10,7 @@ import type {
 import {
   createPostmanCollection,
   duplicateNode,
+  exampleFromResponse,
   findParentFolders,
   findNode,
   findRequestInCollections,
@@ -78,6 +79,7 @@ import {
   collectFolderIds,
   inheritedAuthFor,
   inheritedSettingsFor,
+  nextMockExampleName,
   readLastSelection,
   requestWithContainerSettings,
   safeFileName,
@@ -1174,6 +1176,34 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     });
   }
 
+  /**************************************************************************
+   * Mock examples
+   **************************************************************************/
+
+  function saveResponseAsExample(): void {
+    if (response === null || selected === null) return;
+    const collection = collectionsRef.current.find(
+      (candidate) => candidate.id === selected.collectionId,
+    );
+    if (!collection) return;
+    const item = findRequestItem(collection.items, selected.requestId);
+    if (!item) return;
+    const existing = item.examples ?? [];
+    const example = exampleFromResponse(
+      nextMockExampleName(existing),
+      response,
+    );
+    replaceCollection({
+      ...collection,
+      items: mapRequestItem(collection.items, item.id, (current) => ({
+        ...current,
+        examples: [...(current.examples ?? []), example],
+      })),
+      updatedAt: Date.now(),
+    });
+    addToast(`Saved "${example.name}" as a mock example`);
+  }
+
   const sendRef = useRef(send);
   sendRef.current = send;
   const dialogOpenRef = useRef(false);
@@ -1351,6 +1381,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
                 testSummary={testSummary}
                 tests={scriptTests}
                 consoleOutput={consoleOutput}
+                onSaveExample={saveResponseAsExample}
               />
             </div>
           ) : (

@@ -30,6 +30,8 @@ interface Props {
   tests: ScriptTestResult[];
   /** Lines logged by the pre-request and post-response scripts. */
   consoleOutput: string[];
+  /** Save the current response as a mock server example on the request. */
+  onSaveExample?: () => void;
 }
 
 export function ResponsePanel({
@@ -40,6 +42,7 @@ export function ResponsePanel({
   testSummary,
   tests,
   consoleOutput,
+  onSaveExample,
 }: Props) {
   const [tab, setTab] = useState<ResponseTab>("body");
   const [pretty, setPretty] = useState(true);
@@ -129,6 +132,16 @@ export function ResponsePanel({
         <span className="spacer" />
         {response && (
           <>
+            {onSaveExample && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                title="Save this response as a mock server example"
+                onClick={onSaveExample}
+              >
+                Save as example
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-sm"

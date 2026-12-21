@@ -90,11 +90,31 @@ export interface CollectionFolder {
   items: CollectionNode[]
 }
 
+/**
+ * Saved response ("example") attached to a request. The mock server serves the
+ * matching example instead of calling the real endpoint.
+ */
+export interface MockResponseExample {
+  id: string
+  name: string
+  status: number
+  statusText: string
+  /** Response headers; hop-by-hop headers are dropped when serving. */
+  headers: HttpHeaderPair[]
+  /** Response body: UTF-8 text, or base64 when `binary` is true. */
+  body: string
+  binary: boolean
+  createdAt: number
+  updatedAt: number
+}
+
 export interface CollectionRequestItem {
   id: string
   kind: 'request'
   name: string
   request: HttpRequestDef
+  /** Saved responses served by the mock server. */
+  examples?: MockResponseExample[]
 }
 
 export type CollectionNode = CollectionFolder | CollectionRequestItem
@@ -227,6 +247,65 @@ export function makeRequestItem(
   request: HttpRequestDef = emptyHttpRequest(),
 ): CollectionRequestItem {
   return { id: newPostmanId('req'), kind: 'request', name, request }
+}
+
+/** Runtime shape check for a persisted mock example. */
+export function isMockExample(value: unknown): value is MockResponseExample {
+  if (typeof value !== 'object' || value === null) return false
+  const candidate = value as Partial<MockResponseExample>
+  return (
+    typeof candidate.id === 'string' &&
+    typeof candidate.name === 'string' &&
+    typeof candidate.status === 'number' &&
+    Array.isArray(candidate.headers) &&
+    typeof candidate.body === 'string'
+  )
+}
+
+export function makeMockExample(
+  name: string,
+  init: Partial<Omit<MockResponseExample, 'id' | 'createdAt' | 'updatedAt'>> = {},
+): MockResponseExample {
+  const now = Date.now()
+  return {
+    id: newPostmanId('ex'),
+    name: name.trim() || 'Example',
+    status: init.status ?? 200,
+    statusText: init.statusText ?? '',
+    headers: (init.headers ?? []).map((header) => ({ ...header })),
+    body: init.body ?? '',
+    binary: init.binary ?? false,
+    createdAt: now,
+    updatedAt: now,
+  }
+}
+
+/** Build a mock example from a response captured in the response panel. */
+export function exampleFromResponse(
+  name: string,
+  response: HttpResponseData,
+): MockResponseExample {
+  const binary = response.binary && response.bodyBase64 !== null
+  return makeMockExample(name, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers
+      .filter((header) => header.key.trim() !== '')
+      .map((header) => ({ key: header.key, value: header.value })),
+    body: binary ? response.bodyBase64 ?? '' : response.body,
+    binary,
+  })
+}
+
+function cloneMockExample(example: MockResponseExample): MockResponseExample {
+  const now = Date.now()
+  return {
+    ...example,
+    id: newPostmanId('ex'),
+    headers: example.headers.map((header) => ({ ...header })),
+    createdAt: now,
+    updatedAt: now,
+  }
 }
 
 export function makeFolder(
@@ -1534,6 +1613,31 @@ function parseEventScripts(rawEvents: unknown): {
   }
 }
 
+function parseMockExamples(raw: unknown): MockResponseExample[] {
+  if (!Array.isArray(raw)) return []
+  const examples: MockResponseExample[] = []
+  let index = 0
+  for (const entry of raw) {
+    if (!isObject(entry)) continue
+    index += 1
+    const code = Number(entry.code)
+    const name = asString(entry.name, `Example ${index}`).trim() || `Example ${index}`
+    const body = typeof entry.body === 'string' ? entry.body : asString(entry.body)
+    const headers = parseKeyValueArray(entry.header)
+      .filter((item) => item.enabled && item.key.trim() !== '')
+      .map((item) => ({ key: item.key, value: item.value }))
+    examples.push(
+      makeMockExample(name, {
+        status: Number.isFinite(code) && code > 0 ? Math.trunc(code) : 200,
+        statusText: asString(entry.status),
+        headers,
+        body,
+      }),
+    )
+  }
+  return examples
+}
+
 function parseRequest(raw: unknown): HttpRequestDef | null {
   if (typeof raw === 'string') {
     const { url, params } = parseRequestUrl(raw)
@@ -1590,11 +1694,13 @@ function parseItems(rawItems: unknown[]): CollectionNode[] {
     const request = parseRequest(entry.request)
     if (request) {
       Object.assign(request, parseEventScripts(entry.event))
+      const examples = parseMockExamples(entry.response)
       nodes.push({
         id: newPostmanId('req'),
         kind: 'request',
         name,
         request,
+        ...(examples.length > 0 ? { examples } : {}),
       })
     }
   }
@@ -1760,7 +1866,19 @@ function exportNode(node: CollectionNode): Record<string, unknown> {
     name: node.name,
     request: exportRequest(node.request),
     ...(event && event.length > 0 ? { event } : {}),
-    response: [],
+    response: (node.examples ?? []).map((example) => ({
+      name: example.name,
+      originalRequest: exportRequest(node.request),
+      status: example.statusText,
+      code: example.status,
+      header: example.headers.map((header) => ({
+        key: header.key,
+        value: header.value,
+        type: 'text',
+      })),
+      body: example.body,
+      ...(example.binary ? { _postman_previewlanguage: 'binary' } : {}),
+    })),
   }
 }
 
@@ -1862,11 +1980,17 @@ function cloneNodes(nodes: CollectionNode[]): CollectionNode[] {
         items: cloneNodes(node.items),
       }
     }
-    return {
+    const cloned: CollectionRequestItem = {
       ...node,
       id: newPostmanId('req'),
       request: cloneRequest(node.request),
     }
+    if (node.examples?.length) {
+      cloned.examples = node.examples.map(cloneMockExample)
+    } else {
+      delete cloned.examples
+    }
+    return cloned
   })
 }
 

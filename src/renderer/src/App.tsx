@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CommandPalette } from "./components/CommandPalette";
 import { ConnectionForm } from "./components/ConnectionForm";
 import { KafkaWorkspace } from "./components/kafka/KafkaWorkspace";
+import { MockServerWorkspace } from "./components/postman/MockServerWorkspace";
 import { PostmanWorkspace } from "./components/postman/PostmanWorkspace";
 import { RedisWorkspace } from "./components/redis/RedisWorkspace";
 import { Sidebar } from "./components/Sidebar";
@@ -14,7 +15,7 @@ export function App() {
   const init = useApp((s) => s.init);
   const editor = useApp((s) => s.editor);
   const [mode, setMode] = useState<
-    "picker" | "search" | "kafka" | "redis" | "postman"
+    "picker" | "search" | "kafka" | "redis" | "postman" | "mockserver"
   >("picker");
   const [toolsOpen, setToolsOpen] = useState(false);
   const appVersion = (import.meta.env.VITE_APP_VERSION as string) ?? "";
@@ -119,6 +120,25 @@ export function App() {
                   Open API client <span aria-hidden="true">→</span>
                 </span>
               </button>
+              <button
+                className="product-card"
+                onClick={() => setMode("mockserver")}
+              >
+                <span
+                  className="product-card-icon mock-server-icon"
+                  aria-hidden="true"
+                >
+                  ⚡
+                </span>
+                <span className="product-card-title">Mock Server</span>
+                <span className="product-card-description">
+                  Serve saved response examples from Postman collections over
+                  local HTTP.
+                </span>
+                <span className="product-card-action">
+                  Open mock server <span aria-hidden="true">→</span>
+                </span>
+              </button>
             </div>
             <div className="product-picker-hint">Ctrl+K — Command palette</div>
           </div>
@@ -147,6 +167,13 @@ export function App() {
     return (
       <>
         <PostmanWorkspace onClose={() => setMode("picker")} />
+        <ToastContainer />
+      </>
+    );
+  if (mode === "mockserver")
+    return (
+      <>
+        <MockServerWorkspace onClose={() => setMode("picker")} />
         <ToastContainer />
       </>
     );

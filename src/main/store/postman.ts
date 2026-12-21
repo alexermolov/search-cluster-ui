@@ -9,6 +9,7 @@ import type {
   PostmanEnvironment,
 } from '../../shared/postman'
 import {
+  isMockExample,
   isPostmanEnvironment,
   isPostmanKeyValue,
 } from '../../shared/postman'
@@ -236,7 +237,18 @@ function normalizeCollection(collection: PostmanCollection): PostmanCollection {
 function normalizeNode(
   node: PostmanCollection['items'][number],
 ): PostmanCollection['items'][number] {
-  if (node.kind === 'request') return node
+  if (node.kind === 'request') {
+    if (node.examples === undefined) return node
+    const examples = Array.isArray(node.examples)
+      ? node.examples.filter(isMockExample)
+      : []
+    if (examples.length === 0) {
+      const next = { ...node }
+      delete next.examples
+      return next
+    }
+    return { ...node, examples }
+  }
   return {
     ...node,
     description: typeof node.description === 'string' ? node.description : '',

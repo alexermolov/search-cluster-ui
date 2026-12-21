@@ -71,6 +71,8 @@ import { parseHttpFile } from '../shared/httpFile'
 import { load as loadYaml } from 'js-yaml'
 import { isOpenApiDocument, parseOpenApiDocument } from '../shared/openapi'
 import { connectWebSocket, sendWebSocket, closeWebSocket } from './websocket'
+import { MockServerManager } from './mockServer'
+import type { MockServerStartInput } from '../shared/mockServer'
 import {
   deleteRedisKey,
   dropRedisClient,
@@ -215,11 +217,24 @@ export function registerIpcHandlers(
   redisStore: RedisConnectionStore,
   postmanStore: PostmanCollectionStore,
   produceHistoryStore: KafkaProduceHistoryStore,
-): { kafkaCache: KafkaClientCache } {
+): { kafkaCache: KafkaClientCache; mockServer: MockServerManager } {
   const cache = new ClientCache()
   const clientFor = (id: string): ClusterClient => cache.get(id, store.list())
   const aborts = new AbortRegistry()
   const kafkaCache = new KafkaClientCache()
+  const mockServer = new MockServerManager({
+    getCollection: (id) => postmanStore.get(id),
+    getGlobals: () => postmanStore.getGlobals(),
+    getEnvironmentVariables: () => {
+      const activeId = postmanStore.getActiveEnvironmentId()
+      if (!activeId) return []
+      return (
+        postmanStore
+          .getEnvironments()
+          .find((environment) => environment.id === activeId)?.variables ?? []
+      )
+    },
+  })
 
   const kafkaConfigFor = (id: string) => {
     const config = kafkaStore.list().find((connection) => connection.id === id)
@@ -967,6 +982,16 @@ export function registerIpcHandlers(
       return filePath
     },
   )
+  ipcMain.handle(
+    IPC.PostmanMockServerStart,
+    (_e, input: MockServerStartInput) => mockServer.start(input),
+  )
+  ipcMain.handle(IPC.PostmanMockServerStop, () => mockServer.stop())
+  ipcMain.handle(IPC.PostmanMockServerStatus, () => mockServer.getStatus())
+  ipcMain.handle(IPC.PostmanMockServerLogs, () => mockServer.getLogs())
+  ipcMain.handle(IPC.PostmanMockServerLogsClear, () => {
+    mockServer.clearLogs()
+  })
 
   // Streaming lifecycle of each live socket is forwarded to the window that
   // opened it, tagged with the caller's connection id so dialogs can filter.
@@ -982,5 +1007,5 @@ export function registerIpcHandlers(
   )
   ipcMain.handle(IPC.WebSocketClose, (_e, id: string) => closeWebSocket(id))
 
-  return { kafkaCache }
+  return { kafkaCache, mockServer }
 }

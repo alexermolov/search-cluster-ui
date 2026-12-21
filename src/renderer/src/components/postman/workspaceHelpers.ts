@@ -7,6 +7,7 @@ import type {
   HttpRequestSettings,
   PendingRequestRef,
   PostmanCollection,
+  MockResponseExample,
 } from "../../../../shared/postman";
 import {
   DEFAULT_HTTP_TIMEOUT_MS,
@@ -107,6 +108,16 @@ export function safeFileName(name: string): string {
 export function unresolvedNote(unresolved: string[]): string {
   if (unresolved.length === 0) return "";
   return ` (unresolved: ${formatUnresolvedVariables(unresolved)})`;
+}
+
+/** Suggest an unused `Example N` name for a new mock response example. */
+export function nextMockExampleName(
+  examples: MockResponseExample[],
+): string {
+  const names = new Set(examples.map((example) => example.name));
+  let index = examples.length + 1;
+  while (names.has(`Example ${index}`)) index += 1;
+  return `Example ${index}`;
 }
 
 export function variablesToRecord(items: HttpKeyValue[]): Record<string, string> {

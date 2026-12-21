@@ -42,7 +42,7 @@ function createMainWindow(): BrowserWindow {
 }
 
 app.whenReady().then(() => {
-  const { kafkaCache } = registerIpcHandlers(
+  const { kafkaCache, mockServer } = registerIpcHandlers(
     new ConnectionStore(),
     new KafkaConnectionStore(),
     new RedisConnectionStore(),
@@ -57,6 +57,7 @@ app.whenReady().then(() => {
   })
 
   app.on('before-quit', async () => {
+    await mockServer.stop()
     await kafkaCache.disconnectAll()
     disconnectRedisClients()
   })

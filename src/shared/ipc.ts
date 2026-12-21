@@ -44,6 +44,11 @@ import type {
   PostmanCollection,
   PostmanEnvironment,
 } from './postman'
+import type {
+  MockServerRequestLog,
+  MockServerStartInput,
+  MockServerStatus,
+} from './mockServer'
 
 /**
  * Single source of truth for the IPC surface: channel names + the typed API
@@ -162,6 +167,11 @@ export const IPC = {
   PostmanCurlSave: 'postman:curl-save',
   PostmanResponseBodySave: 'postman:response-body-save',
   PostmanCodeSave: 'postman:code-save',
+  PostmanMockServerStart: 'postman:mock-server:start',
+  PostmanMockServerStop: 'postman:mock-server:stop',
+  PostmanMockServerStatus: 'postman:mock-server:status',
+  PostmanMockServerLogs: 'postman:mock-server:logs',
+  PostmanMockServerLogsClear: 'postman:mock-server:logs-clear',
   WebSocketConnect: 'websocket:connect',
   WebSocketSend: 'websocket:send',
   WebSocketClose: 'websocket:close',
@@ -575,6 +585,13 @@ export interface ElectronApi {
   ): Promise<string | null>
   /** Save a generated code snippet to a file chosen by the user. */
   savePostmanCode(defaultName: string, content: string): Promise<string | null>
+  /** Start (or restart) the local mock server for one collection. */
+  startPostmanMockServer(input: MockServerStartInput): Promise<MockServerStatus>
+  stopPostmanMockServer(): Promise<MockServerStatus>
+  getPostmanMockServerStatus(): Promise<MockServerStatus>
+  /** Request log of the mock server, newest first. */
+  getPostmanMockServerLogs(): Promise<MockServerRequestLog[]>
+  clearPostmanMockServerLogs(): Promise<void>
   /** Open a WebSocket connection; resolves once the socket is open. */
   connectWebSocket(input: WebSocketConnectInput): Promise<void>
   /** Send a text message on an open WebSocket connection. */

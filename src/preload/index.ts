@@ -208,6 +208,14 @@ const api: ElectronApi = {
     ipcRenderer.invoke(IPC.PostmanResponseBodySave, defaultName, content, binary),
   savePostmanCode: (defaultName, content) =>
     ipcRenderer.invoke(IPC.PostmanCodeSave, defaultName, content),
+  startPostmanMockServer: (input) =>
+    ipcRenderer.invoke(IPC.PostmanMockServerStart, input),
+  stopPostmanMockServer: () => ipcRenderer.invoke(IPC.PostmanMockServerStop),
+  getPostmanMockServerStatus: () =>
+    ipcRenderer.invoke(IPC.PostmanMockServerStatus),
+  getPostmanMockServerLogs: () => ipcRenderer.invoke(IPC.PostmanMockServerLogs),
+  clearPostmanMockServerLogs: () =>
+    ipcRenderer.invoke(IPC.PostmanMockServerLogsClear),
   connectWebSocket: (input) =>
     ipcRenderer.invoke(IPC.WebSocketConnect, input),
   sendWebSocket: (id, data) =>
