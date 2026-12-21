@@ -5936,6 +5936,7 @@ button.dropdown-item {
 }
 
 .postman-runner-check-row {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -6048,6 +6049,7 @@ button.dropdown-item {
 }
 
 .postman-runner-result {
+    flex: none;
     border: 1px solid var(--border-soft, var(--border));
     border-radius: var(--radius, 6px);
     background: var(--bg-panel);
