@@ -433,64 +433,64 @@ export async function fetchKafkaConsumerGroups(
     .filter((groupId) => !groupId.startsWith(KAFKA_INTERNAL_GROUP_PREFIX))
   if (groupIds.length === 0) return []
 
-  const { groups: descriptions } = await admin.describeGroups(groupIds)
+  const { groups: allDescriptions } = await admin.describeGroups(groupIds)
 
-  // Groups with active member assignments for the topic
-  const assignmentGroupIds = topic
-    ? descriptions
-        .filter((desc) =>
-          desc.members.some((member) => topic in parseMemberAssignment(member.memberAssignment)),
-        )
-        .map((desc) => desc.groupId)
-    : groupIds
+  // Filter by topic in memory using the member assignments already returned by
+  // describeGroups. Scanning every group's offsets on the broker to find stored
+  // offsets for the topic stalls on clusters with many consumer groups.
+  const descriptions = topic
+    ? allDescriptions.filter((desc) =>
+        desc.members.some((member) => topic in parseMemberAssignment(member.memberAssignment)),
+      )
+    : allDescriptions
+  if (descriptions.length === 0) return []
+
+  const relevantGroupIds = descriptions.map((desc) => desc.groupId)
 
   // Keep the number of concurrent broker requests bounded on large clusters.
   const offsetMap = new Map<string, Map<string, Map<number, string>>>()
   const offsetErrors = new Map<string, string>()
   if (includeLag) {
-    // When filtering by topic, fetch offsets for ALL groups so we can also
-    // discover groups that have stored offsets for the topic but no active members.
-    const groupsToFetchOffsets = topic ? groupIds : assignmentGroupIds
-    for (let offset = 0; offset < groupsToFetchOffsets.length; offset += KAFKA_OFFSET_CONCURRENCY) {
-      await Promise.all(
-        groupsToFetchOffsets.slice(offset, offset + KAFKA_OFFSET_CONCURRENCY).map(async (groupId) => {
-          try {
-            const offsets = await admin.fetchOffsets({ groupId, resolveOffsets: true })
-            const topicMap = new Map<string, Map<number, string>>()
-            for (const topicOffset of offsets) {
-              const partitionMap = new Map<number, string>()
-              for (const po of topicOffset.partitions) {
-                partitionMap.set(po.partition, po.offset)
-              }
-              topicMap.set(topicOffset.topic, partitionMap)
-            }
-            offsetMap.set(groupId, topicMap)
-          } catch (reason) {
-            offsetErrors.set(
-              groupId,
-              reason instanceof Error ? reason.message : String(reason),
-            )
+    const fetchGroupOffsets = async (groupId: string, topics?: string[]) => {
+      try {
+        // When filtering by topic, request only that topic and skip
+        // `resolveOffsets`, which otherwise fetches metadata for every topic of
+        // the group and writes resolved offsets back to the broker.
+        const offsets = topics
+          ? await admin.fetchOffsets({ groupId, topics })
+          : await admin.fetchOffsets({ groupId, resolveOffsets: true })
+        const topicMap = new Map<string, Map<number, string>>()
+        for (const topicOffset of offsets) {
+          const partitionMap = new Map<number, string>()
+          for (const po of topicOffset.partitions) {
+            // A negative offset means the group has no committed offset.
+            if (topics && Number(po.offset) < 0) continue
+            partitionMap.set(po.partition, po.offset)
           }
-        }),
+          topicMap.set(topicOffset.topic, partitionMap)
+        }
+        offsetMap.set(groupId, topicMap)
+      } catch (reason) {
+        offsetErrors.set(
+          groupId,
+          reason instanceof Error ? reason.message : String(reason),
+        )
+      }
+    }
+    const offsetTopics = topic ? [topic] : undefined
+    for (let offset = 0; offset < relevantGroupIds.length; offset += KAFKA_OFFSET_CONCURRENCY) {
+      await Promise.all(
+        relevantGroupIds
+          .slice(offset, offset + KAFKA_OFFSET_CONCURRENCY)
+          .map((groupId) => fetchGroupOffsets(groupId, offsetTopics)),
       )
     }
   }
-
-  // Final relevant groups: either have active assignments OR stored offsets for the topic
-  const relevantGroupIds = topic
-    ? groupIds.filter(
-        (groupId) =>
-          assignmentGroupIds.includes(groupId) ||
-          (offsetMap.has(groupId) && offsetMap.get(groupId)!.has(topic)),
-      )
-    : groupIds
-  if (relevantGroupIds.length === 0) return []
 
   // Fetch high watermarks for relevant topics in parallel
   const allTopics = new Set<string>()
   if (includeLag) {
     for (const desc of descriptions) {
-      if (topic && !relevantGroupIds.includes(desc.groupId)) continue
       for (const member of desc.members) {
         const assignments = parseMemberAssignment(member.memberAssignment)
         for (const assignedTopic of Object.keys(assignments)) {
@@ -528,9 +528,7 @@ export async function fetchKafkaConsumerGroups(
     )
   }
 
-  return descriptions
-    .filter((desc) => !topic || relevantGroupIds.includes(desc.groupId))
-    .map((desc): KafkaConsumerGroupInfo => {
+  return descriptions.map((desc): KafkaConsumerGroupInfo => {
       const lag: Record<string, Record<string, number>> = {}
       const lagErrors: Record<string, string> = {}
       const offsets: Record<string, Record<string, string>> = {}
