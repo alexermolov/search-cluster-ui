@@ -354,6 +354,12 @@ export interface PostmanVariableScope {
   collection?: HttpKeyValue[]
   /** Variables defined by containing folders, ordered outermost to innermost. */
   folders?: HttpKeyValue[][]
+  /**
+   * Dataset row values for the current collection-run iteration. They
+   * override every scope except request-local variables, matching Postman's
+   * data-variable precedence.
+   */
+  data?: HttpKeyValue[]
   /** Request-local variables, which have the highest Postman scope precedence. */
   local?: HttpKeyValue[]
 }
@@ -623,12 +629,15 @@ function buildVariableMap(scope: PostmanVariableScope): Map<string, string> {
       map.set(key, item.value)
     }
   }
-  // Later entries win: collection variables override globals, and the active
-  // environment overrides collection variables, matching Postman precedence.
+  // Later entries win: collection variables override globals, the active
+  // environment overrides collection variables, and dataset row values
+  // (collection runs) override everything except request-local variables,
+  // matching Postman precedence.
   add(scope.globals)
   add(scope.collection)
   for (const folder of scope.folders ?? []) add(folder)
   add(scope.environment)
+  add(scope.data)
   add(scope.local)
   return map
 }
@@ -718,6 +727,7 @@ export function previewVariable(
 export type VariableSource =
   | 'dynamic'
   | 'local'
+  | 'data'
   | 'environment'
   | 'collection'
   | 'folder'
@@ -744,6 +754,7 @@ export function findVariableSource(
   }
 
   if (findIn(scope.local)) return { source: 'local' }
+  if (findIn(scope.data)) return { source: 'data' }
   if (findIn(scope.environment)) return { source: 'environment' }
   if (findIn(scope.collection)) return { source: 'collection' }
   const folders = scope.folders ?? []

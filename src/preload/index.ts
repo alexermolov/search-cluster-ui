@@ -199,6 +199,12 @@ const api: ElectronApi = {
     ipcRenderer.invoke(IPC.PostmanActiveEnvironmentGet),
   savePostmanActiveEnvironmentId: (id) =>
     ipcRenderer.invoke(IPC.PostmanActiveEnvironmentSave, id),
+  getPostmanDatasets: () => ipcRenderer.invoke(IPC.PostmanDatasetsGet),
+  savePostmanDatasets: (datasets) =>
+    ipcRenderer.invoke(IPC.PostmanDatasetsSave, datasets),
+  importPostmanDatasets: () => ipcRenderer.invoke(IPC.PostmanDatasetsImport),
+  savePostmanDatasetFile: (defaultName, content) =>
+    ipcRenderer.invoke(IPC.PostmanDatasetExport, defaultName, content),
   sendPostmanRequest: (request, requestId) =>
     ipcRenderer.invoke(IPC.PostmanRequestSend, request, requestId),
   copyText: (text) => ipcRenderer.invoke(IPC.PostmanCopyText, text),

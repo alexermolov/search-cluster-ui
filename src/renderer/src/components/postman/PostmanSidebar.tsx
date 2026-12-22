@@ -13,6 +13,7 @@ export interface PostmanSidebarProps {
   onClose: () => void;
   onOpenVariables: () => void;
   onOpenEnvironments: () => void;
+  onOpenDatasets: () => void;
   onOpenCookies: () => void;
   onOpenHistory: () => void;
   onNewRequest: () => void;
@@ -138,6 +139,7 @@ export function PostmanSidebar({
   onClose,
   onOpenVariables,
   onOpenEnvironments,
+  onOpenDatasets,
   onOpenCookies,
   onOpenHistory,
   onNewRequest,
@@ -181,6 +183,14 @@ export function PostmanSidebar({
             onClick={onOpenEnvironments}
           >
             ENV
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title="Datasets: CSV/JSON data for collection runs"
+            onClick={onOpenDatasets}
+          >
+            Data
           </button>
           <button
             type="button"

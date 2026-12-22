@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import { clipboard, dialog } from 'electron'
 import fs from 'node:fs/promises'
+import path from 'node:path'
 import {
   type AllocationExplainInput,
   IPC,
@@ -67,6 +68,7 @@ import {
   type PostmanCollection,
   type PostmanEnvironment,
 } from '../shared/postman'
+import type { PostmanDataset } from '../shared/postmanDatasets'
 import { parseHttpFile } from '../shared/httpFile'
 import { load as loadYaml } from 'js-yaml'
 import { isOpenApiDocument, parseOpenApiDocument } from '../shared/openapi'
@@ -821,6 +823,47 @@ export function registerIpcHandlers(
   ipcMain.handle(
     IPC.PostmanActiveEnvironmentSave,
     (_e, id: string | null) => postmanStore.saveActiveEnvironmentId(id),
+  )
+  ipcMain.handle(IPC.PostmanDatasetsGet, () => postmanStore.getDatasets())
+  ipcMain.handle(
+    IPC.PostmanDatasetsSave,
+    (_e, datasets: PostmanDataset[]) => postmanStore.saveDatasets(datasets),
+  )
+  ipcMain.handle(IPC.PostmanDatasetsImport, async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog({
+      title: 'Import Datasets',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        {
+          name: 'Data',
+          extensions: ['csv', 'json', 'txt'],
+        },
+      ],
+    })
+    if (canceled || filePaths.length === 0) return []
+    return Promise.all(
+      filePaths.map(async (filePath) => ({
+        name: path.basename(filePath, path.extname(filePath)),
+        text: await fs.readFile(filePath, 'utf8'),
+      })),
+    )
+  })
+  ipcMain.handle(
+    IPC.PostmanDatasetExport,
+    async (_e, defaultName: string, content: string) => {
+      const { canceled, filePath } = await dialog.showSaveDialog({
+        title: 'Export Dataset',
+        defaultPath: defaultName,
+        filters: [
+          { name: 'CSV', extensions: ['csv'] },
+          { name: 'JSON', extensions: ['json'] },
+          { name: 'All Files', extensions: ['*'] },
+        ],
+      })
+      if (canceled || !filePath) return null
+      await fs.writeFile(filePath, content, 'utf8')
+      return filePath
+    },
   )
   ipcMain.handle(IPC.PostmanCollectionsImport, async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog({

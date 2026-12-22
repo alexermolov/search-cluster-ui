@@ -17,6 +17,12 @@ export interface RequestScriptContext {
   requestName?: string;
   /** Which phase the script represents, exposed as `pm.info.eventName`. */
   scriptType?: "prerequest" | "test";
+  /** Dataset row for the current collection-run iteration. */
+  data?: Record<string, string>;
+  /** 1-based iteration number of the enclosing collection run. */
+  iteration?: number;
+  /** Total iteration count of the enclosing collection run. */
+  iterationCount?: number;
 }
 
 export interface RequestScriptResult {
@@ -44,6 +50,7 @@ self.onmessage = async ({ data }) => {
   const collection = Object.assign(Object.create(null), data.context.collection);
   const environment = Object.assign(Object.create(null), data.context.environment);
   const folders = Object.assign(Object.create(null), ...(data.context.folders || []));
+  const dataVars = Object.assign(Object.create(null), data.context.data);
   const locals = Object.create(null);
   const headers = data.context.request.headers
     .filter((header) => header.enabled)
@@ -64,7 +71,7 @@ self.onmessage = async ({ data }) => {
     toObject: () => ({ ...store }),
   });
   const variables = {
-    get: (name) => locals[name] ?? environment[name] ?? folders[name] ?? collection[name] ?? globals[name],
+    get: (name) => locals[name] ?? dataVars[name] ?? environment[name] ?? folders[name] ?? collection[name] ?? globals[name],
     set: (name, value) => { locals[name] = String(value); },
     unset: (name) => { delete locals[name]; },
     toObject: () => ({
@@ -72,10 +79,11 @@ self.onmessage = async ({ data }) => {
       ...collection,
       ...folders,
       ...environment,
+      ...dataVars,
       ...locals,
     }),
-    replaceIn: (text) => String(text).replace(/\\{\\{([^{}]+)\\}\\}/g, (match, name) =>
-      locals[name] ?? environment[name] ?? folders[name] ?? collection[name] ?? globals[name] ?? match),
+    replaceIn: (text) => String(text).replace(/\{\{([^{}]+)\}\}/g, (match, name) =>
+      locals[name] ?? dataVars[name] ?? environment[name] ?? folders[name] ?? collection[name] ?? globals[name] ?? match),
   };
 
   const response = data.context.response;
@@ -377,10 +385,11 @@ self.onmessage = async ({ data }) => {
     info: {
       eventName: data.context.scriptType || 'prerequest',
       requestName: data.context.requestName || '',
-      iteration: 0,
-      iterationCount: 1,
+      iteration: data.context.iteration || 0,
+      iterationCount: data.context.iterationCount || 1,
     },
     variables,
+    iterationData: variableApi(dataVars),
     collectionVariables: variableApi(collection),
     environment: variableApi(environment),
     globals: variableApi(globals),

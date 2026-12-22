@@ -29,6 +29,7 @@ import {
   resolveRequestVariables,
 } from "../../../../shared/postman";
 import { toCurl, type CurlFormat } from "../../../../shared/curl";
+import type { PostmanDataset } from "../../../../shared/postmanDatasets";
 import {
   codeLanguageOption,
   generateCode,
@@ -42,6 +43,7 @@ import { RequestEditor } from "./RequestEditor";
 import type { ScriptTestResult } from "./requestScripts";
 import { ResponsePanel } from "./ResponsePanel";
 import { CollectionRunnerDialog } from "./CollectionRunnerDialog";
+import { DatasetsDialog } from "./DatasetsDialog";
 import { FlowsDialog } from "./FlowsDialog";
 import { PostmanHeader } from "./PostmanHeader";
 import { PostmanSidebar } from "./PostmanSidebar";
@@ -123,11 +125,13 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     string | null
   >(null);
   const [environmentsOpen, setEnvironmentsOpen] = useState(false);
+  const [datasetsOpen, setDatasetsOpen] = useState(false);
   const [cookiesOpen, setCookiesOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [containerEditor, setContainerEditor] =
     useState<ContainerEditorState | null>(null);
   const [environments, setEnvironments] = useState<PostmanEnvironment[]>([]);
+  const [datasets, setDatasets] = useState<PostmanDataset[]>([]);
   const [activeEnvironmentId, setActiveEnvironmentId] = useState<string | null>(
     null,
   );
@@ -170,9 +174,13 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   const environmentsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  const datasetsRef = useRef<PostmanDataset[]>([]);
+  const datasetsDirty = useRef(false);
+  const datasetsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   globalsRef.current = globals;
   environmentsRef.current = environments;
+  datasetsRef.current = datasets;
 
   selectedRef.current = selected;
 
@@ -352,6 +360,25 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     });
   }
 
+  function flushDatasets(): void {
+    if (!datasetsDirty.current) return;
+    datasetsDirty.current = false;
+    void api.savePostmanDatasets(datasetsRef.current).catch((error) => {
+      addToast(`Failed to save datasets: ${errorMessage(error)}`, "error");
+    });
+  }
+
+  function commitDatasets(next: PostmanDataset[]): void {
+    datasetsRef.current = next;
+    datasetsDirty.current = true;
+    setDatasets(next);
+    if (datasetsSaveTimer.current) clearTimeout(datasetsSaveTimer.current);
+    datasetsSaveTimer.current = setTimeout(() => {
+      datasetsSaveTimer.current = null;
+      flushDatasets();
+    }, SAVE_DEBOUNCE_MS);
+  }
+
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -474,6 +501,24 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const list = await api.getPostmanDatasets();
+        if (!cancelled) {
+          datasetsRef.current = list;
+          setDatasets(list);
+        }
+      } catch (error) {
+        addToast(`Failed to load datasets: ${errorMessage(error)}`, "error");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Persist any debounced edits when the mode is closed.
   useEffect(() => {
     const timers = saveTimers.current;
@@ -497,6 +542,9 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         clearTimeout(environmentsSaveTimer.current);
       environmentsSaveTimer.current = null;
       flushEnvironments();
+      if (datasetsSaveTimer.current) clearTimeout(datasetsSaveTimer.current);
+      datasetsSaveTimer.current = null;
+      flushDatasets();
     };
   }, []);
 
@@ -1214,6 +1262,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     wsOpen ||
     variablesOpen ||
     environmentsOpen ||
+    datasetsOpen ||
     cookiesOpen ||
     historyOpen ||
     runnerOpen ||
@@ -1291,6 +1340,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
             setVariablesOpen(true);
           }}
           onOpenEnvironments={() => setEnvironmentsOpen(true)}
+          onOpenDatasets={() => setDatasetsOpen(true)}
           onOpenCookies={() => setCookiesOpen(true)}
           onOpenHistory={() => setHistoryOpen(true)}
           onNewRequest={newRequest}
@@ -1484,11 +1534,23 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
 
       <WebSocketDialog open={wsOpen} onClose={() => setWsOpen(false)} />
 
+      <DatasetsDialog
+        open={datasetsOpen}
+        datasets={datasets}
+        onChange={commitDatasets}
+        onClose={() => {
+          flushDatasets();
+          setDatasetsOpen(false);
+        }}
+      />
+
       <CollectionRunnerDialog
         open={runnerOpen}
         onClose={() => setRunnerOpen(false)}
         collections={collections}
         initialCollectionId={runnerCollectionId}
+        datasets={datasets}
+        onManageDatasets={() => setDatasetsOpen(true)}
         environments={environments}
         activeEnvironmentId={activeEnvironmentId}
         globals={globals}

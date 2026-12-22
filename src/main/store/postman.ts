@@ -8,6 +8,8 @@ import type {
   PostmanCollection,
   PostmanEnvironment,
 } from '../../shared/postman'
+import type { PostmanDataset } from '../../shared/postmanDatasets'
+import { normalizeDatasets } from '../../shared/postmanDatasets'
 import {
   isMockExample,
   isPostmanEnvironment,
@@ -23,6 +25,8 @@ interface PersistedFile {
   environments?: PostmanEnvironment[]
   /** Id of the environment currently active, if any. */
   activeEnvironmentId?: string | null
+  /** Named CSV/JSON data tables reused by collection runs. */
+  datasets?: PostmanDataset[]
 }
 
 /**
@@ -142,6 +146,22 @@ export class PostmanCollectionStore {
     return next
   }
 
+  getDatasets(): PostmanDataset[] {
+    return this.read().datasets ?? []
+  }
+
+  saveDatasets(datasets: PostmanDataset[]): PostmanDataset[] {
+    const file = this.read()
+    this.write({
+      ...file,
+      datasets: normalizeDatasets(datasets).map((dataset) => ({
+        ...dataset,
+        name: dataset.name.trim() || 'Untitled dataset',
+      })),
+    })
+    return this.getDatasets()
+  }
+
   delete(id: string): void {
     const file = this.read()
     this.write({
@@ -178,6 +198,7 @@ export class PostmanCollectionStore {
             typeof parsed.activeEnvironmentId === 'string'
               ? parsed.activeEnvironmentId
               : null,
+          datasets: normalizeDatasets(parsed.datasets),
         }
       }
     } catch {

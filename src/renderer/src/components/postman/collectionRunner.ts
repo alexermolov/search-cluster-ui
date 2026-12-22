@@ -24,6 +24,8 @@ import {
   makeKeyValue,
   resolveRequestVariables,
 } from "../../../../shared/postman";
+import type { PostmanDataset } from "../../../../shared/postmanDatasets";
+import { datasetRowAsVariables } from "../../../../shared/postmanDatasets";
 import { getRequestCookies, parseSetCookieHeaders } from "./cookieUtils";
 import type { PostmanCookie, PostmanEnvironment } from "./postmanStorage";
 import type { ScriptTestResult } from "./requestScripts";
@@ -114,6 +116,11 @@ export interface RunnerOptions {
   saveCookies: boolean;
   /** Stop the run as soon as a request errors or a test fails. */
   stopOnError: boolean;
+  /**
+   * Optional dataset: one row per iteration, columns available as
+   * `{{column}}` variables and through `pm.iterationData`.
+   */
+  dataset?: PostmanDataset | null;
 }
 
 export const DEFAULT_RUNNER_OPTIONS: RunnerOptions = {
@@ -122,6 +129,7 @@ export const DEFAULT_RUNNER_OPTIONS: RunnerOptions = {
   persistVariables: true,
   saveCookies: true,
   stopOnError: false,
+  dataset: null,
 };
 
 export interface RunnerResultEntry {
@@ -166,6 +174,12 @@ export interface RunnerProgress {
   iteration: number;
   index: number;
   name: string;
+}
+
+/** Number of iterations a run will perform, dataset rows taking priority. */
+export function runnerIterationCount(options: RunnerOptions): number {
+  if (options.dataset) return options.dataset.rows.length;
+  return clampIterations(options.iterations);
 }
 
 /** Mutable control object the UI uses to stop an in-flight run. */
@@ -257,7 +271,9 @@ export async function runCollection(
 ): Promise<RunnerSummary> {
   const { collection, plan, options, handle } = deps;
   const startedAt = Date.now();
-  const iterations = clampIterations(options.iterations);
+  const dataset = options.dataset ?? null;
+  // With a dataset, one iteration runs per row (Postman data-file behavior).
+  const iterations = runnerIterationCount(options);
   const delayMs = clampDelayMs(options.delayMs);
   const planned = plan.length * iterations;
   const activeEnvironment =
@@ -302,6 +318,7 @@ export async function runCollection(
     entry: RunnerPlanEntry,
     iteration: number,
     index: number,
+    dataVariables: HttpKeyValue[],
   ): Promise<RunnerResultEntry | null> {
     counter += 1;
     const id = `runner-entry-${counter}`;
@@ -338,6 +355,9 @@ export async function runCollection(
         folders: folderVariableRecords,
         requestName: entry.name,
         scriptType: "prerequest",
+        data: variablesToRecord(dataVariables),
+        iteration,
+        iterationCount: iterations,
       },
     );
     if (handle.cancelled) return null;
@@ -380,6 +400,7 @@ export async function runCollection(
           environment: environmentVariables,
           collection: collectionVariables,
           folders: entry.folderPath.map((folder) => folder.variables ?? []),
+          data: dataVariables,
           local: Object.entries(preScript.variables).map(([key, value]) =>
             makeKeyValue(key, value),
           ),
@@ -472,6 +493,9 @@ export async function runCollection(
           response,
           requestName: entry.name,
           scriptType: "test",
+          data: variablesToRecord(dataVariables),
+          iteration,
+          iterationCount: iterations,
         },
       );
       if (handle.cancelled) return null;
@@ -546,7 +570,10 @@ export async function runCollection(
       }
       const entry = plan[index];
       deps.onProgress?.({ iteration, index, name: entry.name });
-      const result = await runOne(entry, iteration, index);
+      const dataVariables = dataset
+        ? datasetRowAsVariables(dataset, iteration - 1)
+        : [];
+      const result = await runOne(entry, iteration, index, dataVariables);
       if (result === null) {
         stopReason = "cancelled";
         break run;

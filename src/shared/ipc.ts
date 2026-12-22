@@ -44,6 +44,7 @@ import type {
   PostmanCollection,
   PostmanEnvironment,
 } from './postman'
+import type { PostmanDataset } from './postmanDatasets'
 import type {
   MockServerRequestLog,
   MockServerStartInput,
@@ -162,6 +163,10 @@ export const IPC = {
   PostmanEnvironmentsSave: 'postman:environments-save',
   PostmanActiveEnvironmentGet: 'postman:active-environment-get',
   PostmanActiveEnvironmentSave: 'postman:active-environment-save',
+  PostmanDatasetsGet: 'postman:datasets-get',
+  PostmanDatasetsSave: 'postman:datasets-save',
+  PostmanDatasetsImport: 'postman:datasets-import',
+  PostmanDatasetExport: 'postman:dataset-export',
   PostmanRequestSend: 'postman:request-send',
   PostmanCopyText: 'postman:copy-text',
   PostmanCurlSave: 'postman:curl-save',
@@ -180,7 +185,6 @@ export const IPC = {
 
 /** Payload shape for creating or updating a connection. */
 export interface SaveConnectionInput {
-  /** Present when editing an existing connection. */
   id?: string
   name: string
   url: string
@@ -188,6 +192,13 @@ export interface SaveConnectionInput {
   auth: AuthConfig
   tlsVerify: boolean
   timeoutMs: number
+}
+
+/** One CSV/JSON data file chosen in the dataset import dialog. */
+export interface PostmanDatasetImportFile {
+  /** File name without extension; used as the dataset name. */
+  name: string
+  text: string
 }
 
 export interface SearchInput {
@@ -569,6 +580,19 @@ export interface ElectronApi {
   ): Promise<PostmanEnvironment[]>
   getPostmanActiveEnvironmentId(): Promise<string | null>
   savePostmanActiveEnvironmentId(id: string | null): Promise<string | null>
+  /** Named CSV/JSON data tables reused by collection runs. */
+  getPostmanDatasets(): Promise<PostmanDataset[]>
+  savePostmanDatasets(datasets: PostmanDataset[]): Promise<PostmanDataset[]>
+  /**
+   * Open CSV/JSON data files and return their contents as
+   * `{ name, text }` pairs; parsing happens in the renderer.
+   */
+  importPostmanDatasets(): Promise<PostmanDatasetImportFile[]>
+  /** Save dataset text (CSV or JSON) to a file chosen by the user. */
+  savePostmanDatasetFile(
+    defaultName: string,
+    content: string,
+  ): Promise<string | null>
   sendPostmanRequest(
     request: HttpRequestDef,
     requestId?: string,

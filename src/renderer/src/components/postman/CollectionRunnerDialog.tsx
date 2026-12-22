@@ -10,12 +10,14 @@ import {
   DEFAULT_RUNNER_OPTIONS,
   runCollection,
   runnerFolderOptions,
+  runnerIterationCount,
   type RunnerHandle,
   type RunnerHistoryPayload,
   type RunnerProgress,
   type RunnerResultEntry,
   type RunnerSummary,
 } from "./collectionRunner";
+import type { PostmanDataset } from "../../../../shared/postmanDatasets";
 import type { PostmanCookie, PostmanEnvironment } from "./postmanStorage";
 
 export interface CollectionRunnerDialogProps {
@@ -24,6 +26,10 @@ export interface CollectionRunnerDialogProps {
   collections: PostmanCollection[];
   /** Collection to preselect when the runner opens. */
   initialCollectionId: string | null;
+  /** Datasets that can drive iterations (one row per iteration). */
+  datasets: PostmanDataset[];
+  /** Opens the dataset manager next to the runner. */
+  onManageDatasets: () => void;
   environments: PostmanEnvironment[];
   activeEnvironmentId: string | null;
   globals: HttpKeyValue[];
@@ -54,6 +60,8 @@ export function CollectionRunnerDialog({
   onClose,
   collections,
   initialCollectionId,
+  datasets,
+  onManageDatasets,
   environments,
   activeEnvironmentId,
   globals,
@@ -66,6 +74,7 @@ export function CollectionRunnerDialog({
 }: CollectionRunnerDialogProps) {
   const [collectionId, setCollectionId] = useState<string | null>(null);
   const [folderId, setFolderId] = useState<string | null>(null);
+  const [datasetId, setDatasetId] = useState<string | null>(null);
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [iterations, setIterations] = useState(
     DEFAULT_RUNNER_OPTIONS.iterations,
@@ -101,14 +110,29 @@ export function CollectionRunnerDialog({
     [collection],
   );
   const selectedPlan = plan.filter((entry) => !excluded.has(entry.requestId));
-  const runIterations = clampIterations(iterations);
+  const dataset =
+    datasetId !== null
+      ? datasets.find((item) => item.id === datasetId) ?? null
+      : null;
+  const runOptions = {
+    ...DEFAULT_RUNNER_OPTIONS,
+    iterations: clampIterations(iterations),
+    delayMs: clampDelayMs(delayMs),
+    persistVariables,
+    saveCookies,
+    stopOnError,
+    dataset,
+  };
+  const runIterations = runnerIterationCount(runOptions);
   const plannedTotal = selectedPlan.length * runIterations;
+  const datasetEmpty = dataset !== null && dataset.rows.length === 0;
 
   // Fresh configuration every time the runner opens.
   useEffect(() => {
     if (!open) return;
     setCollectionId(initialCollectionId ?? collections[0]?.id ?? null);
     setFolderId(null);
+    setDatasetId(null);
     setExcluded(new Set());
     setIterations(DEFAULT_RUNNER_OPTIONS.iterations);
     setDelayMs(DEFAULT_RUNNER_OPTIONS.delayMs);
@@ -168,11 +192,12 @@ export function CollectionRunnerDialog({
         collection: runCollectionData,
         plan: selectedPlan,
         options: {
-          iterations: runIterations,
-          delayMs: clampDelayMs(delayMs),
+          iterations: runOptions.iterations,
+          delayMs: runOptions.delayMs,
           persistVariables,
           saveCookies,
           stopOnError,
+          dataset,
         },
         handle,
         environments,
@@ -293,6 +318,31 @@ export function CollectionRunnerDialog({
                   ))}
                 </select>
               </label>
+              <label className="postman-runner-field">
+                <span>Data</span>
+                <div className="postman-runner-data-select">
+                  <select
+                    className="input"
+                    value={datasetId ?? ""}
+                    onChange={(event) => setDatasetId(event.target.value || null)}
+                  >
+                    <option value="">No dataset</option>
+                    {datasets.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name} ({item.rows.length} rows)
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn"
+                    title="Manage datasets"
+                    onClick={onManageDatasets}
+                  >
+                    Manage…
+                  </button>
+                </div>
+              </label>
               <div className="postman-runner-field-row">
                 <label className="postman-runner-field">
                   <span>Iterations</span>
@@ -301,7 +351,13 @@ export function CollectionRunnerDialog({
                     type="number"
                     min={1}
                     max={1000}
-                    value={iterations}
+                    value={runIterations}
+                    disabled={dataset !== null}
+                    title={
+                      dataset !== null
+                        ? "Iterations follow the dataset rows"
+                        : undefined
+                    }
                     onChange={(event) => {
                       const next = Number.parseInt(event.target.value, 10);
                       setIterations(
@@ -364,6 +420,48 @@ export function CollectionRunnerDialog({
                 iteration{runIterations === 1 ? "" : "s"} ={" "}
                 <strong>{plannedTotal}</strong> total
               </div>
+              {datasetEmpty && (
+                <div className="postman-runner-note is-warning">
+                  The selected dataset has no rows — the run would execute zero
+                  iterations.
+                </div>
+              )}
+              {dataset !== null && !datasetEmpty && (
+                <div className="postman-runner-data-preview">
+                  <div className="muted postman-runner-data-hint">
+                    Columns are available as {"{"}"{"}"}column{"{"}"{"}"} variables
+                    and through pm.iterationData; each row runs one iteration.
+                  </div>
+                  <div className="postman-runner-data-table-wrap">
+                    <table className="postman-runner-data-table">
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          {dataset.columns.map((column) => (
+                            <th key={column}>{column}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {dataset.rows.slice(0, 5).map((row, index) => (
+                          <tr key={index}>
+                            <td>{index + 1}</td>
+                            {dataset.columns.map((column, columnIndex) => (
+                              <td key={column}>{row[columnIndex] ?? ""}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {dataset.rows.length > 5 && (
+                    <div className="muted postman-runner-data-hint">
+                      +{dataset.rows.length - 5} more row
+                      {dataset.rows.length - 5 === 1 ? "" : "s"}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="postman-runner-checklist">
@@ -656,7 +754,7 @@ export function CollectionRunnerDialog({
             <button
               type="button"
               className="btn btn-primary"
-              disabled={selectedPlan.length === 0}
+              disabled={selectedPlan.length === 0 || datasetEmpty}
               onClick={() => void startRun()}
             >
               Run collection
@@ -679,7 +777,7 @@ export function CollectionRunnerDialog({
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={selectedPlan.length === 0}
+                disabled={selectedPlan.length === 0 || datasetEmpty}
                 onClick={() => void startRun()}
               >
                 Run again
