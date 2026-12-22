@@ -33,9 +33,8 @@ import {
 } from "./flowRunner";
 import type { PostmanCookie, PostmanEnvironment } from "./postmanStorage";
 
-export interface FlowsDialogProps {
-  open: boolean;
-  onClose: () => void;
+export interface FlowsViewProps {
+  onBack: () => void;
   collections: PostmanCollection[];
   environments: PostmanEnvironment[];
   activeEnvironmentId: string | null;
@@ -54,9 +53,8 @@ export interface FlowsDialogProps {
   onHistory: (payload: FlowHistoryPayload) => void;
 }
 
-export function FlowsDialog({
-  open,
-  onClose,
+export function FlowsView({
+  onBack,
   collections,
   environments,
   activeEnvironmentId,
@@ -67,7 +65,7 @@ export function FlowsDialog({
   onCollectionVariablesChange,
   onCookiesChange,
   onHistory,
-}: FlowsDialogProps) {
+}: FlowsViewProps) {
   const [flows, setFlows] = useState<Flow[]>([]);
   const flowsRef = useRef<Flow[]>([]);
   const [selectedFlowId, setSelectedFlowId] = useState<string | null>(null);
@@ -92,9 +90,8 @@ export function FlowsDialog({
   const selectedFlow =
     flows.find((flow) => flow.id === selectedFlowId) ?? null;
 
-  // Fresh state every time the dialog opens.
+  // Fresh state every time the view is mounted.
   useEffect(() => {
-    if (!open) return;
     const loaded = loadFlows();
     flowsRef.current = loaded;
     setFlows(loaded);
@@ -109,7 +106,7 @@ export function FlowsDialog({
     setRunning(false);
     setActiveNodeId(null);
     setExpandedEntryId(null);
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep the console scrolled to the newest output while running.
   useEffect(() => {
@@ -297,22 +294,21 @@ export function FlowsDialog({
     }
   }
 
-  function handleClose(): void {
+  function handleBack(): void {
     if (running) stopRun();
-    onClose();
+    onBack();
   }
 
   useEffect(() => {
-    if (!open) return;
     function onKeyDown(event: KeyboardEvent): void {
       if (event.key === "Escape") {
         event.preventDefault();
-        handleClose();
+        handleBack();
       }
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }); // re-register every render so handleClose sees the current state
+  }); // re-register every render so handleBack sees the current state
 
   const nodeStatuses = useMemo(() => {
     const map = new Map<string, "ok" | "error">();
@@ -322,24 +318,27 @@ export function FlowsDialog({
     return map;
   }, [entries]);
 
-  if (!open) return null;
-
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !running) onClose();
-      }}
-    >
-      <div className="modal postman-flows-modal">
-        <h2>Flows</h2>
-        <p className="muted postman-dialog-hint">
-          Chain requests into a visual workflow: pass values between blocks,
-          branch on response data and print results. Each block runs once per
-          run.
-        </p>
+    <div className="app">
+      <main className="workspace postman-route-workspace">
+        <header className="ws-header">
+          <div className="ws-header-title">
+            <h1 className="ws-title">Flows</h1>
+            <div className="ws-sub">
+              Chain requests into a visual workflow: pass values between blocks,
+              branch on response data and print results. Each block runs once
+              per run.
+            </div>
+          </div>
+          <div className="ws-actions">
+            <button type="button" className="btn" onClick={handleBack}>
+              {running ? "Stop & back" : "← Postman"}
+            </button>
+          </div>
+        </header>
 
-        <div className="postman-flows-body">
+        <div className="postman-route-body">
+          <div className="postman-flows-body">
           <aside className="postman-flows-list">
             <button
               type="button"
@@ -675,15 +674,9 @@ export function FlowsDialog({
               </>
             )}
           </section>
+          </div>
         </div>
-
-        <div className="modal-footer">
-          <span className="spacer" />
-          <button type="button" className="btn" onClick={handleClose}>
-            {running ? "Stop & close" : "Close"}
-          </button>
-        </div>
-      </div>
+      </main>
     </div>
   );
 }

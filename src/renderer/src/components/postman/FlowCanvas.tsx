@@ -2,6 +2,7 @@ import { useRef } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { PostmanCollection } from "../../../../shared/postman";
 import { findRequestItem, flattenRequests } from "../../../../shared/postman";
+import { useLocalStorageState } from "../../useLocalStorageState";
 import {
   FLOW_CONDITION_OPERATORS,
   FLOW_NODE_KINDS,
@@ -114,6 +115,10 @@ export function FlowCanvas({
   onCancelLinking,
 }: FlowCanvasProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const [showGrid, setShowGrid] = useLocalStorageState<boolean>(
+    "postman.flow.grid",
+    true,
+  );
   const dragRef = useRef<{
     id: string;
     pointerId: number;
@@ -199,6 +204,15 @@ export function FlowCanvas({
           </button>
         ))}
         <span className="spacer" />
+        <button
+          type="button"
+          className={`btn postman-flow-grid-toggle${showGrid ? " is-on" : ""}`}
+          data-flow-interactive
+          title={showGrid ? "Hide canvas grid" : "Show canvas grid"}
+          onClick={() => setShowGrid((current) => !current)}
+        >
+          Grid
+        </button>
         {linking !== null && (
           <span className="postman-flow-linking-hint">
             Click a block to connect
@@ -212,7 +226,7 @@ export function FlowCanvas({
       <div className="postman-flow-body">
         <div className="postman-flow-canvas">
           <div
-            className="postman-flow-stage"
+            className={`postman-flow-stage${showGrid ? " has-grid" : ""}`}
             ref={stageRef}
             style={{ width: stageWidth, height: stageHeight }}
             onPointerDown={(event) => {

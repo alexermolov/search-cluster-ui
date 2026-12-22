@@ -43,8 +43,8 @@ import { RequestEditor } from "./RequestEditor";
 import type { ScriptTestResult } from "./requestScripts";
 import { ResponsePanel } from "./ResponsePanel";
 import { CollectionRunnerDialog } from "./CollectionRunnerDialog";
-import { DatasetsDialog } from "./DatasetsDialog";
-import { FlowsDialog } from "./FlowsDialog";
+import { DatasetsView } from "./DatasetsView";
+import { FlowsView } from "./FlowsView";
 import { PostmanHeader } from "./PostmanHeader";
 import { PostmanSidebar } from "./PostmanSidebar";
 import { WebSocketDialog } from "./WebSocketDialog";
@@ -125,7 +125,9 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     string | null
   >(null);
   const [environmentsOpen, setEnvironmentsOpen] = useState(false);
-  const [datasetsOpen, setDatasetsOpen] = useState(false);
+  const [route, setRoute] = useState<"postman" | "flows" | "datasets">(
+    "postman",
+  );
   const [cookiesOpen, setCookiesOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [containerEditor, setContainerEditor] =
@@ -141,7 +143,6 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   );
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
-  const [flowsOpen, setFlowsOpen] = useState(false);
   const [runnerOpen, setRunnerOpen] = useState(false);
   const [runnerCollectionId, setRunnerCollectionId] = useState<string | null>(
     null,
@@ -1262,11 +1263,10 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     wsOpen ||
     variablesOpen ||
     environmentsOpen ||
-    datasetsOpen ||
     cookiesOpen ||
     historyOpen ||
     runnerOpen ||
-    flowsOpen ||
+    route !== "postman" ||
     prompt !== null ||
     confirm !== null;
 
@@ -1323,6 +1323,42 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
       ? `${selectedCollection.name} · ${selectedItem.request.method} ${selectedItem.request.url || "no URL"}`
       : "Compose HTTP requests, keep them in collections, and exchange Postman or cURL formats.";
 
+  function closeRoute(): void {
+    flushDatasets();
+    setRoute("postman");
+  }
+
+  if (route === "flows") {
+    return (
+      <FlowsView
+        onBack={closeRoute}
+        collections={collections}
+        environments={environments}
+        activeEnvironmentId={activeEnvironmentId}
+        globals={globals}
+        cookies={cookies}
+        onGlobalsChange={updateGlobals}
+        onEnvironmentVariablesChange={updateEnvironmentVariables}
+        onCollectionVariablesChange={updateCollectionVariables}
+        onCookiesChange={(next) => {
+          setCookies(next);
+          saveCookies(next);
+        }}
+        onHistory={(payload) => setHistory(pushHistory(payload))}
+      />
+    );
+  }
+
+  if (route === "datasets") {
+    return (
+      <DatasetsView
+        datasets={datasets}
+        onChange={commitDatasets}
+        onBack={closeRoute}
+      />
+    );
+  }
+
   return (
     <>
       <div className="app">
@@ -1340,7 +1376,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
             setVariablesOpen(true);
           }}
           onOpenEnvironments={() => setEnvironmentsOpen(true)}
-          onOpenDatasets={() => setDatasetsOpen(true)}
+          onOpenDatasets={() => setRoute("datasets")}
           onOpenCookies={() => setCookiesOpen(true)}
           onOpenHistory={() => setHistoryOpen(true)}
           onNewRequest={newRequest}
@@ -1385,7 +1421,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
             onOpenCurl={() => setCurlOpen(true)}
             onOpenWebSocket={() => setWsOpen(true)}
             onOpenRunner={() => openRunner()}
-            onOpenFlows={() => setFlowsOpen(true)}
+            onOpenFlows={() => setRoute("flows")}
             onRenameSelected={promptRenameSelected}
             onCurlFormatChange={setCurlFormat}
             onCopyCurl={(format) => void copyCurl(format)}
@@ -1534,41 +1570,13 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
 
       <WebSocketDialog open={wsOpen} onClose={() => setWsOpen(false)} />
 
-      <DatasetsDialog
-        open={datasetsOpen}
-        datasets={datasets}
-        onChange={commitDatasets}
-        onClose={() => {
-          flushDatasets();
-          setDatasetsOpen(false);
-        }}
-      />
-
       <CollectionRunnerDialog
         open={runnerOpen}
         onClose={() => setRunnerOpen(false)}
         collections={collections}
         initialCollectionId={runnerCollectionId}
         datasets={datasets}
-        onManageDatasets={() => setDatasetsOpen(true)}
-        environments={environments}
-        activeEnvironmentId={activeEnvironmentId}
-        globals={globals}
-        cookies={cookies}
-        onGlobalsChange={updateGlobals}
-        onEnvironmentVariablesChange={updateEnvironmentVariables}
-        onCollectionVariablesChange={updateCollectionVariables}
-        onCookiesChange={(next) => {
-          setCookies(next);
-          saveCookies(next);
-        }}
-        onHistory={(payload) => setHistory(pushHistory(payload))}
-      />
-
-      <FlowsDialog
-        open={flowsOpen}
-        onClose={() => setFlowsOpen(false)}
-        collections={collections}
+        onManageDatasets={() => setRoute("datasets")}
         environments={environments}
         activeEnvironmentId={activeEnvironmentId}
         globals={globals}

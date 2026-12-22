@@ -10,16 +10,15 @@ import { api, errorMessage } from "../../api";
 import { addToast } from "../../toasts";
 
 interface Props {
-  open: boolean;
   datasets: PostmanDataset[];
   onChange: (datasets: PostmanDataset[]) => void;
-  onClose: () => void;
+  onBack: () => void;
 }
 
 /** How many rows of the paste box are shown before it scrolls. */
 const PASTE_ROWS = 8;
 
-export function DatasetsDialog({ open, datasets, onChange, onClose }: Props) {
+export function DatasetsView({ datasets, onChange, onBack }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteName, setPasteName] = useState("");
@@ -27,33 +26,20 @@ export function DatasetsDialog({ open, datasets, onChange, onClose }: Props) {
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
     setSelectedId((current) =>
       current && datasets.some((dataset) => dataset.id === current)
         ? current
         : datasets[0]?.id ?? null,
     );
-    setPasteOpen(false);
-    setPasteName("");
-    setPasteText("");
-    setConfirmDelete(false);
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [datasets]);
 
   useEffect(() => {
-    if (!open) return;
     function onKeyDown(event: KeyboardEvent): void {
-      if (event.key === "Escape" && !pasteOpen) onClose();
+      if (event.key === "Escape" && !pasteOpen) onBack();
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, pasteOpen, onClose]);
-
-  // Reset the pending delete confirmation whenever the dialog reopens.
-  useEffect(() => {
-    if (open) setConfirmDelete(false);
-  }, [open]);
-
-  if (!open) return null;
+  }, [pasteOpen, onBack]);
 
   const selected =
     datasets.find((dataset) => dataset.id === selectedId) ?? null;
@@ -228,21 +214,27 @@ export function DatasetsDialog({ open, datasets, onChange, onClose }: Props) {
    **************************************************************************/
 
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div className="modal postman-datasets-modal">
-        <h2>Datasets</h2>
-        <p className="muted postman-dialog-hint">
-          Named CSV/JSON data tables for collection runs. Each row drives one
-          runner iteration; columns become{" "}
-          <code>{"{{column}}"}</code> variables and <code>pm.iterationData</code>{" "}
-          entries.
-        </p>
-        <div className="postman-datasets-scroll">
+    <div className="app">
+      <main className="workspace postman-route-workspace">
+        <header className="ws-header">
+          <div className="ws-header-title">
+            <h1 className="ws-title">Datasets</h1>
+            <div className="ws-sub">
+              Named CSV/JSON data tables for collection runs. Each row drives
+              one runner iteration; columns become{" "}
+              <code>{"{{column}}"}</code> variables and{" "}
+              <code>pm.iterationData</code> entries.
+            </div>
+          </div>
+          <div className="ws-actions">
+            <button type="button" className="btn" onClick={onBack}>
+              ← Postman
+            </button>
+          </div>
+        </header>
+
+        <div className="postman-route-body">
+          <div className="postman-datasets-scroll">
           <div className="postman-dataset-toolbar">
             <select
               className="input"
@@ -462,14 +454,9 @@ export function DatasetsDialog({ open, datasets, onChange, onClose }: Props) {
               data.
             </div>
           )}
+          </div>
         </div>
-        <div className="modal-footer">
-          <span className="spacer" />
-          <button type="button" className="btn btn-primary" onClick={onClose}>
-            Close
-          </button>
-        </div>
-      </div>
+      </main>
     </div>
   );
 }
