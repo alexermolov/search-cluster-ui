@@ -38,12 +38,13 @@ All variable values are converted to strings.
 | `pm.collectionVariables` | Collection variables for the current collection: `get`, `set`, `unset`, `toObject` |
 | `pm.globals` | Global variables: `get`, `set`, `unset`, `toObject` |
 
-`pm.variables.get(name)` searches temporary variables first, then the
-environment, folder variables, collection variables, and finally global
-variables. Temporary variables set in Pre-request are substituted into the
-outgoing request and are not retained after the script finishes. Calls to `set`
-and `unset` through `pm.environment`, `pm.collectionVariables`, or `pm.globals`
-modify the corresponding store.
+`pm.variables.get(name)` searches temporary variables first, then dataset
+values (collection runs with a dataset), the environment, folder variables,
+collection variables, and finally global variables. Temporary variables set in
+Pre-request are substituted into the outgoing request and are not retained
+after the script finishes. Calls to `set` and `unset` through
+`pm.environment`, `pm.collectionVariables`, or `pm.globals` modify the
+corresponding store.
 
 `pm.variables.replaceIn("{{baseUrl}}/v1")` resolves placeholders using the same
 precedence.
@@ -72,8 +73,19 @@ equivalent `pm.globals` methods for the global store.
 
 - `pm.info.requestName` - the name of the request;
 - `pm.info.eventName` - `"prerequest"` or `"test"`;
-- `pm.info.iteration` and `pm.info.iterationCount` - always `0` and `1` (this
-  client does not support data-driven iterations).
+- `pm.info.iteration` - the 1-based iteration number inside a collection run
+  (`0` when the request is sent outside the runner);
+- `pm.info.iterationCount` - the total iteration count of the run.
+
+## Iteration Data (Datasets)
+
+When a collection run uses a dataset, every row drives one iteration and its
+columns are available as `{{column}}` variables (overriding environment,
+folder, collection and global values) and through `pm.iterationData`:
+
+- `pm.iterationData.get(name)` - the value of the current row's column, or
+  `undefined`;
+- `pm.iterationData.toObject()` - the whole current row as an object.
 
 ## Accessing the Request
 

@@ -389,7 +389,10 @@ self.onmessage = async ({ data }) => {
       iterationCount: data.context.iterationCount || 1,
     },
     variables,
-    iterationData: variableApi(dataVars),
+    iterationData: {
+      get: (name) => dataVars[name],
+      toObject: () => ({ ...dataVars }),
+    },
     collectionVariables: variableApi(collection),
     environment: variableApi(environment),
     globals: variableApi(globals),

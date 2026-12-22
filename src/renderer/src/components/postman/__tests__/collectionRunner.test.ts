@@ -17,8 +17,11 @@ import {
   DEFAULT_RUNNER_OPTIONS,
   runCollection,
   runnerFolderOptions,
+  runnerIterationCount,
   type RunnerDependencies,
 } from "../collectionRunner";
+import type { PostmanDataset } from "../../../../../shared/postmanDatasets";
+import { createPostmanDataset } from "../../../../../shared/postmanDatasets";
 import type { PostmanEnvironment } from "../postmanStorage";
 import { runRequestScript } from "../requestScripts";
 import type { RequestScriptContext } from "../requestScripts";
@@ -175,6 +178,28 @@ describe("clampIterations / clampDelayMs", () => {
     expect(clampDelayMs(-5)).toBe(0);
     expect(clampDelayMs(120_000)).toBe(60_000);
     expect(clampDelayMs(Number.NaN)).toBe(0);
+  });
+});
+
+describe("runnerIterationCount", () => {
+  it("uses dataset rows as the iteration count", () => {
+    const dataset = createPostmanDataset("Users", {
+      columns: ["userId"],
+      rows: [["1"], ["2"], ["3"]],
+    });
+    expect(
+      runnerIterationCount({
+        ...DEFAULT_RUNNER_OPTIONS,
+        iterations: 50,
+        dataset,
+      }),
+    ).toBe(3);
+  });
+
+  it("falls back to the iterations option without a dataset", () => {
+    expect(
+      runnerIterationCount({ ...DEFAULT_RUNNER_OPTIONS, iterations: 7 }),
+    ).toBe(7);
   });
 });
 
@@ -375,5 +400,120 @@ describe("runCollection", () => {
 
     expect(summary.stopReason).toBe("cancelled");
     expect(summary.executed).toBe(1);
+  });
+
+  it("runs one iteration per dataset row and resolves row values", async () => {
+    const collection = makeCollection();
+    const users = collection.items[2];
+    if (users.kind !== "request") throw new Error("expected request");
+    collection.items[2] = {
+      ...users,
+      request: { ...users.request, url: "https://api.test/users/{{userId}}" },
+    };
+    const dataset: PostmanDataset = createPostmanDataset("Users", {
+      columns: ["userId", "name"],
+      rows: [
+        ["1", "Ada"],
+        ["2", "Grace"],
+      ],
+    });
+    const deps = makeDeps({ collection });
+    deps.options.dataset = dataset;
+    // The manual iteration count must be ignored in favor of the rows.
+    deps.options.iterations = 10;
+
+    const summary = await runCollection(deps);
+
+    expect(summary.planned).toBe(6);
+    expect(summary.executed).toBe(6);
+    const send = sendMock(deps);
+    const usersUrls = send.mock.calls
+      .filter((call) => call[0].url.startsWith("https://api.test/users/"))
+      .map((call) => call[0].url);
+    expect(usersUrls).toEqual([
+      "https://api.test/users/1",
+      "https://api.test/users/2",
+    ]);
+  });
+
+  it("passes dataset row data and iteration info to scripts", async () => {
+    const dataset: PostmanDataset = createPostmanDataset("Users", {
+      columns: ["userId"],
+      rows: [["7"]],
+    });
+    const deps = makeDeps();
+    deps.options.dataset = dataset;
+    const contexts: RequestScriptContext[] = [];
+    runScript.mockImplementation((_script, context) => {
+      contexts.push(context);
+      return echoScript(_script, context);
+    });
+
+    await runCollection(deps);
+
+    expect(contexts.length).toBeGreaterThan(0);
+    for (const context of contexts) {
+      expect(context.data).toEqual({ userId: "7" });
+      expect(context.iteration).toBe(1);
+      expect(context.iterationCount).toBe(1);
+    }
+  });
+
+  it("lets dataset values override environment variables", async () => {
+    const collection = makeCollection();
+    const users = collection.items[2];
+    if (users.kind !== "request") throw new Error("expected request");
+    collection.items[2] = {
+      ...users,
+      request: { ...users.request, url: "https://api.test/users/{{userId}}" },
+    };
+    const dataset: PostmanDataset = createPostmanDataset("Users", {
+      columns: ["userId"],
+      rows: [["from-dataset"]],
+    });
+    const deps = makeDeps({ collection });
+    deps.options.dataset = dataset;
+    deps.environments = [
+      {
+        id: "env1",
+        name: "Test",
+        variables: [makeKeyValue("userId", "from-environment")],
+      },
+    ];
+    deps.activeEnvironmentId = "env1";
+
+    await runCollection(deps);
+
+    const send = sendMock(deps);
+    expect(send.mock.calls[2][0].url).toBe("https://api.test/users/from-dataset");
+  });
+
+  it("prefers request-local script variables over dataset values", async () => {
+    const collection = makeCollection();
+    const users = collection.items[2];
+    if (users.kind !== "request") throw new Error("expected request");
+    collection.items[2] = {
+      ...users,
+      request: { ...users.request, url: "https://api.test/users/{{userId}}" },
+    };
+    const dataset: PostmanDataset = createPostmanDataset("Users", {
+      columns: ["userId"],
+      rows: [["from-dataset"]],
+    });
+    const deps = makeDeps({ collection });
+    deps.options.dataset = dataset;
+    runScript.mockImplementation((_script, context) => {
+      const base = echoScript(_script, context);
+      if (context.scriptType !== "prerequest") return base;
+      return base.then((result) => ({
+        ...result,
+        variables: { userId: "from-script" },
+      }));
+    });
+
+    await runCollection(deps);
+
+    const send = sendMock(deps);
+    expect(send.mock.calls[2][0].url).toBe("https://api.test/users/from-script");
   });
 });
