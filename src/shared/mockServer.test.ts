@@ -14,12 +14,17 @@ import {
   compileMockRoutes,
   filterMockResponseHeaders,
   findMockRoute,
+  graphqlRouteMatches,
   inferMockContentType,
   matchMockPath,
   mockPathFromUrl,
   mockServerBaseUrl,
+  normalizeGraphqlQuery,
   normalizeMockPath,
   normalizeMockStatus,
+  parseGraphqlOperationName,
+  parseGraphqlQueryString,
+  parseMockGraphqlRequest,
   selectMockExample,
   type MockRoute,
 } from "./mockServer";
@@ -160,6 +165,219 @@ describe("findMockRoute and allowedMockMethods", () => {
     expect(allowedMockMethods(routes, "/users/me")).toEqual(["GET", "HEAD"]);
     expect(allowedMockMethods(routes, "/users")).toEqual(["POST"]);
     expect(allowedMockMethods(routes, "/missing")).toEqual([]);
+  });
+});
+
+describe("GraphQL matching", () => {
+  const getUserQuery = "query GetUser($id: ID!) { user(id: $id) { id name } }";
+  const listProductsQuery = "query ListProducts { products { id } }";
+
+  describe("parseGraphqlOperationName", () => {
+    it("reads query, mutation and subscription names", () => {
+      expect(parseGraphqlOperationName(getUserQuery)).toBe("GetUser");
+      expect(parseGraphqlOperationName("mutation CreateUser { id }")).toBe(
+        "CreateUser",
+      );
+      expect(parseGraphqlOperationName("subscription OnUpdate { id }")).toBe(
+        "OnUpdate",
+      );
+    });
+
+    it("returns null for anonymous operations and fields named query", () => {
+      expect(parseGraphqlOperationName("query { user { id } }")).toBeNull();
+      expect(parseGraphqlOperationName("query ($id: ID) { user { id } }")).toBeNull();
+      expect(parseGraphqlOperationName("{ query { id } }")).toBeNull();
+      expect(parseGraphqlOperationName("{ a b }")).toBeNull();
+    });
+
+    it("skips comments, strings and fragment definitions", () => {
+      expect(parseGraphqlOperationName("# comment\nquery GetUser { id }")).toBe(
+        "GetUser",
+      );
+      expect(
+        parseGraphqlOperationName('query GetUser { a(s: "query Fake") }'),
+      ).toBe("GetUser");
+      expect(
+        parseGraphqlOperationName(
+          "fragment Fields on User { id }\nquery ListUsers { users { ...Fields } }",
+        ),
+      ).toBe("ListUsers");
+    });
+  });
+
+  describe("normalizeGraphqlQuery", () => {
+    it("ignores formatting, commas and comments", () => {
+      const compact = "query GetUser($id:ID){user(id:$id){id name}}";
+      expect(
+        normalizeGraphqlQuery(
+          "query GetUser ( $id : ID ) {\n  user(id: $id) { id, name }\n}",
+        ),
+      ).toBe(compact);
+      expect(
+        normalizeGraphqlQuery("# top\nquery GetUser($id: ID) { user(id: $id) { id name } }"),
+      ).toBe(compact);
+    });
+
+    it("keeps string literals verbatim", () => {
+      expect(normalizeGraphqlQuery('query { f(s: "a  { b }") }')).toBe(
+        'query{f(s:"a  { b }")}',
+      );
+    });
+  });
+
+  describe("parseMockGraphqlRequest and parseGraphqlQueryString", () => {
+    it("parses a JSON GraphQL body and derives the operation name", () => {
+      expect(
+        parseMockGraphqlRequest(
+          JSON.stringify({ query: getUserQuery, variables: { id: 1 } }),
+        ),
+      ).toEqual({ query: getUserQuery, operationName: "GetUser" });
+      expect(
+        parseMockGraphqlRequest(
+          JSON.stringify({ query: getUserQuery, operationName: "Alias" }),
+        ),
+      ).toEqual({ query: getUserQuery, operationName: "Alias" });
+    });
+
+    it("returns null for non-GraphQL bodies", () => {
+      expect(parseMockGraphqlRequest("")).toBeNull();
+      expect(parseMockGraphqlRequest("not json")).toBeNull();
+      expect(parseMockGraphqlRequest('{"foo":1}')).toBeNull();
+      expect(parseMockGraphqlRequest('{"query":"  "}')).toBeNull();
+      expect(parseMockGraphqlRequest("[1,2]")).toBeNull();
+    });
+
+    it("parses a GraphQL GET query string", () => {
+      expect(
+        parseGraphqlQueryString(
+          "/graphql?query=query%20GetUser%20%7B%20id%20%7D&operationName=GetUser",
+        ),
+      ).toEqual({
+        query: "query GetUser { id }",
+        operationName: "GetUser",
+      });
+      expect(parseGraphqlQueryString("/graphql")).toBeNull();
+      expect(parseGraphqlQueryString("/graphql?query=")).toBeNull();
+    });
+  });
+
+  describe("compileMockRoutes", () => {
+    it("records the GraphQL query with resolved variables on the route", () => {
+      const collection = createPostmanCollection("GraphQL API");
+      collection.variables = [
+        makeKeyValue("baseUrl", "https://api.example.test"),
+        makeKeyValue("userId", "42"),
+      ];
+      collection.items = [
+        makeRequestItem("Get user", {
+          ...emptyHttpRequest(),
+          method: "POST",
+          url: "{{baseUrl}}/graphql",
+          body: {
+            mode: "graphql",
+            query: "query GetUser { user(id: {{userId}}) { id } }",
+            variables: "{}",
+          },
+        }),
+      ];
+
+      const routes = compileMockRoutes(collection);
+      expect(routes[0].method).toBe("POST");
+      expect(routes[0].path).toBe("/graphql");
+      expect(routes[0].graphql).toEqual({
+        query: "query GetUser { user(id: 42) { id } }",
+        operationName: "GetUser",
+      });
+    });
+
+    it("leaves non-GraphQL routes without graphql metadata", () => {
+      const collection = collectionWithRequest("{{baseUrl}}/users");
+      expect(compileMockRoutes(collection)[0].graphql).toBeUndefined();
+    });
+  });
+
+  describe("graphqlRouteMatches", () => {
+    const routeGraphql = {
+      query: getUserQuery,
+      operationName: "GetUser",
+    };
+
+    it("matches by operation name or by normalized query", () => {
+      expect(
+        graphqlRouteMatches(routeGraphql, {
+          query: "query GetUser { anything }",
+          operationName: "GetUser",
+        }),
+      ).toBe(true);
+      expect(
+        graphqlRouteMatches(routeGraphql, {
+          query: "query GetUser($id: ID!) {\n  user(id: $id) {\n    id name\n  }\n}",
+          operationName: null,
+        }),
+      ).toBe(true);
+    });
+
+    it("rejects a different operation", () => {
+      expect(
+        graphqlRouteMatches(routeGraphql, {
+          query: listProductsQuery,
+          operationName: "ListProducts",
+        }),
+      ).toBe(false);
+    });
+  });
+
+  describe("findMockRoute with GraphQL routes", () => {
+    const gqlGetUser = route({
+      id: "get-user",
+      method: "POST",
+      path: "/graphql",
+      graphql: { query: getUserQuery, operationName: "GetUser" },
+    });
+    const gqlListProducts = route({
+      id: "list-products",
+      method: "POST",
+      path: "/graphql",
+      graphql: { query: listProductsQuery, operationName: "ListProducts" },
+    });
+    const gqlRoutes = [gqlGetUser, gqlListProducts];
+
+    it("selects the route whose operation matches the request body", () => {
+      expect(
+        findMockRoute(gqlRoutes, "POST", "/graphql", {
+          query: listProductsQuery,
+          operationName: "ListProducts",
+        })?.route.id,
+      ).toBe("list-products");
+      expect(
+        findMockRoute(gqlRoutes, "POST", "/graphql", {
+          query: getUserQuery,
+          operationName: "GetUser",
+        })?.route.id,
+      ).toBe("get-user");
+    });
+
+    it("falls back to the first GraphQL route when no operation matches", () => {
+      expect(
+        findMockRoute(gqlRoutes, "POST", "/graphql", {
+          query: "query Unknown { x }",
+          operationName: "Unknown",
+        })?.route.id,
+      ).toBe("get-user");
+      expect(findMockRoute(gqlRoutes, "POST", "/graphql")?.route.id).toBe(
+        "get-user",
+      );
+    });
+
+    it("prefers a matching GraphQL route over a plain route on the same path", () => {
+      const plain = route({ id: "rest", method: "POST", path: "/graphql" });
+      expect(
+        findMockRoute([plain, ...gqlRoutes], "POST", "/graphql", {
+          query: listProductsQuery,
+          operationName: "ListProducts",
+        })?.route.id,
+      ).toBe("list-products");
+    });
   });
 });
 

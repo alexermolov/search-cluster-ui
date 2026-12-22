@@ -24,6 +24,7 @@ function request(
   method: string,
   path: string,
   headers: Record<string, string> = {},
+  body?: string,
 ): Promise<TestResponse> {
   return new Promise((resolve, reject) => {
     const req = http.request(
@@ -45,7 +46,8 @@ function request(
       },
     )
     req.on('error', reject)
-    req.end()
+    if (body === undefined) req.end()
+    else req.end(body)
   })
 }
 
@@ -356,5 +358,126 @@ describe('MockServerManager', () => {
       manager.start({ collectionId: collection.id, host: 'bad host' }),
     ).rejects.toThrow(/whitespace/i)
     expect(manager.getStatus().running).toBe(false)
+  })
+
+  it('matches GraphQL operations sharing one endpoint by operation name or query', async () => {
+    const getUserQuery =
+      'query GetUser($id: ID!) { user(id: $id) { id name } }'
+    const listProductsQuery = 'query ListProducts { products { id } }'
+    const graphqlItem = (
+      name: string,
+      query: string,
+      body: string,
+      method = 'POST',
+    ) => ({
+      ...makeRequestItem(name, {
+        ...emptyHttpRequest(),
+        method,
+        url: '{{baseUrl}}/graphql',
+        body: { mode: 'graphql' as const, query, variables: '' },
+      }),
+      examples: [
+        makeMockExample(name, {
+          status: 200,
+          statusText: 'OK',
+          headers: [],
+          body,
+        }),
+      ],
+    })
+
+    const collection = createPostmanCollection('GraphQL API')
+    collection.variables = [makeKeyValue('baseUrl', 'http://api.example.test')]
+    collection.items = [
+      graphqlItem(
+        'Get user',
+        getUserQuery,
+        '{"data":{"user":{"id":1,"name":"Ada"}}}',
+      ),
+      graphqlItem('List products', listProductsQuery, '{"data":{"products":[]}}'),
+    ]
+    const { manager, port } = await startServer(collection)
+
+    const products = await request(
+      port,
+      'POST',
+      '/graphql',
+      { 'content-type': 'application/json' },
+      JSON.stringify({ query: listProductsQuery }),
+    )
+    expect(products.status).toBe(200)
+    expect(JSON.parse(products.body)).toEqual({ data: { products: [] } })
+
+    // A reformatted query with variables still matches the same operation.
+    const user = await request(
+      port,
+      'POST',
+      '/graphql',
+      { 'content-type': 'application/json' },
+      JSON.stringify({
+        query:
+          'query GetUser($id: ID!) {\n  user(id: $id) {\n    id\n    name\n  }\n}',
+        variables: { id: 1 },
+      }),
+    )
+    expect(user.status).toBe(200)
+    expect(JSON.parse(user.body)).toEqual({
+      data: { user: { id: 1, name: 'Ada' } },
+    })
+
+    // An operation that matches no saved route falls back to the first one.
+    const unknown = await request(
+      port,
+      'POST',
+      '/graphql',
+      { 'content-type': 'application/json' },
+      JSON.stringify({ query: 'query Unknown { x }' }),
+    )
+    expect(unknown.status).toBe(200)
+    expect(JSON.parse(unknown.body)).toEqual({
+      data: { user: { id: 1, name: 'Ada' } },
+    })
+
+    const logs = manager.getLogs()
+    expect(logs).toHaveLength(3)
+    expect(logs[0]).toMatchObject({ matched: true, routeName: 'Get user' })
+    expect(logs[1]).toMatchObject({ matched: true, routeName: 'Get user' })
+    expect(logs[2]).toMatchObject({ matched: true, routeName: 'List products' })
+  })
+
+  it('matches GraphQL GET requests whose query is in the URL', async () => {
+    const collection = createPostmanCollection('GraphQL GET API')
+    collection.variables = [makeKeyValue('baseUrl', 'http://api.example.test')]
+    collection.items = [
+      {
+        ...makeRequestItem('Search', {
+          ...emptyHttpRequest(),
+          method: 'GET',
+          url: '{{baseUrl}}/graphql',
+          body: {
+            mode: 'graphql',
+            query: 'query Search { search { id } }',
+            variables: '',
+          },
+        }),
+        examples: [
+          makeMockExample('Search ok', {
+            status: 200,
+            statusText: 'OK',
+            headers: [],
+            body: '{"data":{"search":[1]}}',
+          }),
+        ],
+      },
+    ]
+    const { port } = await startServer(collection)
+
+    const response = await request(
+      port,
+      'GET',
+      `/graphql?query=${encodeURIComponent('query Search { search { id } }')}`,
+    )
+    expect(response.status).toBe(200)
+    expect(JSON.parse(response.body)).toEqual({ data: { search: [1] } })
   })
 })

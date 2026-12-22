@@ -22,15 +22,14 @@ import { api, errorMessage } from "../../api";
 import { addToast } from "../../toasts";
 import { useLocalStorageState } from "../../useLocalStorageState";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { SAVE_DEBOUNCE_MS, nextMockExampleName } from "./workspaceHelpers";
-
-function methodClass(method: string): string {
-  return `mock-method mock-method-${method.trim().toLowerCase()}`;
-}
-
-function plural(count: number, one: string, many: string): string {
-  return count === 1 ? one : many;
-}
+import { SAVE_DEBOUNCE_MS, nextMockExampleName } from "../postman/workspaceHelpers";
+import {
+  defaultExampleBody,
+  methodClass,
+  parseMockServerPort,
+  plural,
+  resolveSelectedCollectionId,
+} from "./mockServerHelpers";
 
 export function MockServerWorkspace({ onClose }: { onClose: () => void }) {
   const [collections, setCollections] = useState<PostmanCollection[]>([]);
@@ -138,10 +137,8 @@ export function MockServerWorkspace({ onClose }: { onClose: () => void }) {
    **************************************************************************/
 
   function applySelection(list: PostmanCollection[], preferredId: string | null) {
-    const stored = preferredId;
-    if (stored && list.some((collection) => collection.id === stored)) return;
-    if (list.length > 0) setSelectedCollectionId(list[0].id);
-    else if (stored !== null) setSelectedCollectionId(null);
+    const nextId = resolveSelectedCollectionId(list, preferredId);
+    if (nextId !== preferredId) setSelectedCollectionId(nextId);
   }
 
   useEffect(() => {
@@ -346,7 +343,7 @@ export function MockServerWorkspace({ onClose }: { onClose: () => void }) {
       status: 200,
       statusText: "OK",
       headers: [{ key: "Content-Type", value: "application/json" }],
-      body: '{\n  "message": "ok"\n}',
+      body: defaultExampleBody(selectedRoute.graphql !== undefined),
     });
     updateRequestExamples(selectedRoute.collectionId, selectedRoute.requestId, (examples) => [
       ...examples,
@@ -375,10 +372,8 @@ export function MockServerWorkspace({ onClose }: { onClose: () => void }) {
       setError("Select a collection first.");
       return;
     }
-    const trimmedPort = portInput.trim();
-    const parsedPort =
-      trimmedPort === "" ? DEFAULT_MOCK_SERVER_PORT : Number(trimmedPort);
-    if (!Number.isInteger(parsedPort) || parsedPort < 0 || parsedPort > 65535) {
+    const parsedPort = parseMockServerPort(portInput);
+    if (parsedPort === null) {
       setError("Port must be an integer between 0 and 65535.");
       return;
     }
@@ -685,8 +680,23 @@ export function MockServerWorkspace({ onClose }: { onClose: () => void }) {
                             </span>
                             <span className="muted mock-server-endpoint-name">
                               {route.requestName}
+                              {route.graphql?.operationName
+                                ? ` · ${route.graphql.operationName}`
+                                : ""}
                             </span>
                           </span>
+                          {route.graphql && (
+                            <span
+                              className="badge badge-unknown"
+                              title={
+                                route.graphql.operationName
+                                  ? `GraphQL operation ${route.graphql.operationName}`
+                                  : "GraphQL operation"
+                              }
+                            >
+                              GraphQL
+                            </span>
+                          )}
                           {route.unresolved.length > 0 && (
                             <span
                               className="mock-server-unresolved"
@@ -710,7 +720,8 @@ export function MockServerWorkspace({ onClose }: { onClose: () => void }) {
                   <code>{MOCK_RESPONSE_NAME_HEADER}</code>,{" "}
                   <code>{MOCK_RESPONSE_CODE_HEADER}</code> or{" "}
                   <code>{MOCK_RESPONSE_ID_HEADER}</code>. The first example is
-                  served by default.
+                  served by default. GraphQL routes are matched by operation
+                  name or query from the request body.
                 </div>
               </aside>
 
@@ -839,6 +850,14 @@ export function MockServerWorkspace({ onClose }: { onClose: () => void }) {
                         {selectedRoute.path}
                       </span>
                       <span className="muted">{selectedRoute.requestName}</span>
+                      {selectedRoute.graphql && (
+                        <span className="badge badge-unknown">
+                          GraphQL
+                          {selectedRoute.graphql.operationName
+                            ? ` · ${selectedRoute.graphql.operationName}`
+                            : ""}
+                        </span>
+                      )}
                       {selectedRoute.unresolved.length > 0 && (
                         <span className="badge badge-yellow">
                           unresolved: {selectedRoute.unresolved.join(", ")}

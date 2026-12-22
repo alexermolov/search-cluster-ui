@@ -17,6 +17,8 @@ import {
   mockServerBaseUrl,
   normalizeMockPath,
   normalizeMockStatus,
+  parseGraphqlQueryString,
+  parseMockGraphqlRequest,
   selectMockExample,
   type MockRoute,
   type MockServerRequestLog,
@@ -41,6 +43,8 @@ interface ActiveServer {
 
 const MAX_LOGS = 500
 const STOP_TIMEOUT_MS = 1000
+/** Requests bigger than this are drained but not parsed for GraphQL matching. */
+const MAX_REQUEST_BODY_BYTES = 1024 * 1024
 
 function stoppedStatus(): MockServerStatus {
   return {
@@ -151,6 +155,36 @@ function parseRequestPath(rawUrl: string): string {
 function buildBody(example: MockResponseExample): Buffer {
   if (example.binary) return Buffer.from(example.body, 'base64')
   return Buffer.from(example.body, 'utf8')
+}
+
+/**
+ * Read the request body, keeping keep-alive connections healthy. Bodies above
+ * `limit` are drained but reported as empty so GraphQL matching falls back to
+ * path-only selection instead of parsing a truncated document.
+ */
+function readRequestBody(req: IncomingMessage, limit: number): Promise<string> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = []
+    let stored = 0
+    let settled = false
+    const finish = (): void => {
+      if (settled) return
+      settled = true
+      resolve(
+        stored > limit ? '' : Buffer.concat(chunks).toString('utf8'),
+      )
+    }
+    req.on('data', (chunk: Buffer | string) => {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      if (stored <= limit) {
+        chunks.push(buffer)
+        stored += buffer.length
+      }
+    })
+    req.on('end', finish)
+    req.on('error', finish)
+    req.on('aborted', finish)
+  })
 }
 
 function sanitizeStatusText(statusText: string): string {
@@ -349,12 +383,15 @@ export class MockServerManager {
     let matched = false
     let error: string | null = null
 
-    // Drain any request body so keep-alive connections stay healthy.
-    req.resume()
+    // Read any request body so keep-alive connections stay healthy and GraphQL
+    // requests can be matched by operation name or query.
+    const bodyText = await readRequestBody(req, MAX_REQUEST_BODY_BYTES)
 
     try {
       const routes = this.compileRoutes(activeServer.collectionId)
-      const match = findMockRoute(routes, method, pathname)
+      const graphqlRequest =
+        parseMockGraphqlRequest(bodyText) ?? parseGraphqlQueryString(rawUrl)
+      const match = findMockRoute(routes, method, pathname, graphqlRequest)
 
       if (!match && method === 'OPTIONS') {
         const allowed = allowedMockMethods(routes, pathname)

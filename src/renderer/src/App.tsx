@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { CommandPalette } from "./components/CommandPalette";
 import { ConnectionForm } from "./components/ConnectionForm";
 import { KafkaWorkspace } from "./components/kafka/KafkaWorkspace";
-import { MockServerWorkspace } from "./components/postman/MockServerWorkspace";
+import { MockServerWorkspace } from "./components/mockServer/MockServerWorkspace";
 import { PostmanWorkspace } from "./components/postman/PostmanWorkspace";
 import { RedisWorkspace } from "./components/redis/RedisWorkspace";
 import { Sidebar } from "./components/Sidebar";
