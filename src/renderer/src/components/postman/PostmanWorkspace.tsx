@@ -42,6 +42,7 @@ import { RequestEditor } from "./RequestEditor";
 import type { ScriptTestResult } from "./requestScripts";
 import { ResponsePanel } from "./ResponsePanel";
 import { CollectionRunnerDialog } from "./CollectionRunnerDialog";
+import { FlowsDialog } from "./FlowsDialog";
 import { PostmanHeader } from "./PostmanHeader";
 import { PostmanSidebar } from "./PostmanSidebar";
 import { WebSocketDialog } from "./WebSocketDialog";
@@ -136,6 +137,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
   );
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [flowsOpen, setFlowsOpen] = useState(false);
   const [runnerOpen, setRunnerOpen] = useState(false);
   const [runnerCollectionId, setRunnerCollectionId] = useState<string | null>(
     null,
@@ -1215,6 +1217,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     cookiesOpen ||
     historyOpen ||
     runnerOpen ||
+    flowsOpen ||
     prompt !== null ||
     confirm !== null;
 
@@ -1332,6 +1335,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
             onOpenCurl={() => setCurlOpen(true)}
             onOpenWebSocket={() => setWsOpen(true)}
             onOpenRunner={() => openRunner()}
+            onOpenFlows={() => setFlowsOpen(true)}
             onRenameSelected={promptRenameSelected}
             onCurlFormatChange={setCurlFormat}
             onCopyCurl={(format) => void copyCurl(format)}
@@ -1485,6 +1489,24 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
         onClose={() => setRunnerOpen(false)}
         collections={collections}
         initialCollectionId={runnerCollectionId}
+        environments={environments}
+        activeEnvironmentId={activeEnvironmentId}
+        globals={globals}
+        cookies={cookies}
+        onGlobalsChange={updateGlobals}
+        onEnvironmentVariablesChange={updateEnvironmentVariables}
+        onCollectionVariablesChange={updateCollectionVariables}
+        onCookiesChange={(next) => {
+          setCookies(next);
+          saveCookies(next);
+        }}
+        onHistory={(payload) => setHistory(pushHistory(payload))}
+      />
+
+      <FlowsDialog
+        open={flowsOpen}
+        onClose={() => setFlowsOpen(false)}
+        collections={collections}
         environments={environments}
         activeEnvironmentId={activeEnvironmentId}
         globals={globals}

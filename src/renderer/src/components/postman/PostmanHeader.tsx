@@ -12,6 +12,7 @@ export interface PostmanHeaderProps {
   onOpenCurl: () => void;
   onOpenWebSocket: () => void;
   onOpenRunner: () => void;
+  onOpenFlows: () => void;
   onRenameSelected: () => void;
   onCurlFormatChange: (format: CurlFormat) => void;
   onCopyCurl: (format: CurlFormat) => void;
@@ -28,6 +29,7 @@ export function PostmanHeader({
   onOpenCurl,
   onOpenWebSocket,
   onOpenRunner,
+  onOpenFlows,
   onRenameSelected,
   onCurlFormatChange,
   onCopyCurl,
@@ -62,6 +64,14 @@ export function PostmanHeader({
           onClick={onOpenRunner}
         >
           Runner
+        </button>
+        <button
+          type="button"
+          className="btn"
+          title="Build and run visual request flows"
+          onClick={onOpenFlows}
+        >
+          Flows
         </button>
         <button type="button" className="btn" onClick={onOpenWebSocket}>
           WebSocket
