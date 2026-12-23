@@ -1175,7 +1175,9 @@ export async function searchKafkaMessages(
     const normalizedTopic = topic.trim()
     const rawQuery = query.trim()
     if (!normalizedTopic) throw new Error('A Kafka topic is required')
-    if (!rawQuery) throw new Error('A search query is required')
+    const hasTimeRange = startTime != null || endTime != null
+    if (!rawQuery && !hasTimeRange)
+      throw new Error('A search query or time range is required')
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
       throw new Error('Search result limit must be between 1 and 100')
     if (startTime != null && !Number.isFinite(startTime))
@@ -1186,7 +1188,7 @@ export async function searchKafkaMessages(
       throw new Error('Search start time must not be after the end time')
     if (signal?.aborted) throw new Error('Request cancelled')
     let celPredicate: CelPredicate | null = null
-    if (mode === 'cel') {
+    if (mode === 'cel' && rawQuery) {
       try {
         celPredicate = compileCel(rawQuery, { allowedIdentifiers: KAFKA_CEL_FIELDS })
       } catch (reason) {
@@ -1344,7 +1346,9 @@ export async function searchKafkaMessages(
                 (startTime == null || (timestamp !== null && timestamp >= startTime)) &&
                 (endTime == null || (timestamp !== null && timestamp <= endTime))
               if (withinTimeRange) {
-                if (celPredicate) {
+                if (!rawQuery) {
+                  matched = true
+                } else if (celPredicate) {
                   candidate = toKafkaMessage({
                     topic: normalizedTopic,
                     partition: batch.partition,

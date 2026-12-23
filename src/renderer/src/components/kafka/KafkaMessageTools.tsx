@@ -58,10 +58,10 @@ export type KafkaSearchControls = {
   onModeChange: (mode: KafkaSearchMode) => void;
   value: string;
   onValueChange: (value: string) => void;
-  /** Inclusive start date (YYYY-MM-DD, local); empty means no lower bound. */
+  /** Inclusive start instant (datetime-local value, local time); empty means no lower bound. */
   startDate: string;
   onStartDateChange: (value: string) => void;
-  /** Inclusive end date (YYYY-MM-DD, local); empty means no upper bound. */
+  /** Inclusive end instant (datetime-local value, local time); empty means no upper bound. */
   endDate: string;
   onEndDateChange: (value: string) => void;
   dateError: string | null;
@@ -267,19 +267,21 @@ export function KafkaMessageTools({
             />
           )}
           <input
-            type="date"
+            type="datetime-local"
+            step={1}
             className="input kafka-search-date"
-            aria-label="Search history from date"
-            title="Start date for history search (optional)"
+            aria-label="Search history from time"
+            title="Start date and time for history search (optional)"
             value={search.startDate}
             disabled={!selectedTopic}
             onChange={(event) => search.onStartDateChange(event.target.value)}
           />
           <input
-            type="date"
+            type="datetime-local"
+            step={1}
             className="input kafka-search-date"
-            aria-label="Search history to date"
-            title="End date for history search (optional)"
+            aria-label="Search history to time"
+            title="End date and time for history search (optional)"
             value={search.endDate}
             disabled={!selectedTopic}
             onChange={(event) => search.onEndDateChange(event.target.value)}
@@ -289,7 +291,7 @@ export function KafkaMessageTools({
             onClick={search.onSearch}
             disabled={
               !selectedTopic ||
-              !search.value.trim() ||
+              (!search.value.trim() && !search.startDate && !search.endDate) ||
               search.searching ||
               loadingMessages ||
               (search.mode === "cel" && search.celError !== null) ||

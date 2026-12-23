@@ -66,31 +66,10 @@ const LIVE_TAIL_INTERVAL_MS = 3000;
 const LIVE_TAIL_LIMIT = 100;
 const LIVE_TAIL_MAX_MESSAGES = 1000;
 
-/** Parse a `YYYY-MM-DD` date input as local start-of-day epoch ms. */
-function parseLocalDateStart(value: string): number | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return null;
-  const time = new Date(
-    Number(match[1]),
-    Number(match[2]) - 1,
-    Number(match[3]),
-  ).getTime();
-  return Number.isNaN(time) ? null : time;
-}
-
-/** Parse a `YYYY-MM-DD` date input as local end-of-day epoch ms. */
-function parseLocalDateEnd(value: string): number | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return null;
-  const time = new Date(
-    Number(match[1]),
-    Number(match[2]) - 1,
-    Number(match[3]),
-    23,
-    59,
-    59,
-    999,
-  ).getTime();
+/** Parse a `datetime-local` value as a local epoch timestamp (ms). */
+function parseLocalDateTime(value: string): number | null {
+  if (!value) return null;
+  const time = new Date(value).getTime();
   return Number.isNaN(time) ? null : time;
 }
 
@@ -349,14 +328,14 @@ export function KafkaWorkspace({
     }
   }, [search, searchMode]);
   const searchRange = useMemo(() => {
-    const start = parseLocalDateStart(searchStartDate);
-    const end = parseLocalDateEnd(searchEndDate);
+    const start = parseLocalDateTime(searchStartDate);
+    const end = parseLocalDateTime(searchEndDate);
     return {
       start,
       end,
       error:
         start !== null && end !== null && start > end
-          ? "Start date is after end date"
+          ? "Start time is after end time"
           : null,
     };
   }, [searchStartDate, searchEndDate]);
@@ -695,7 +674,9 @@ export function KafkaWorkspace({
   }
 
   async function searchTopic(): Promise<void> {
-    if (!active || !selectedTopic || !search.trim() || loadingMessages) return;
+    if (!active || !selectedTopic || loadingMessages) return;
+    if (!search.trim() && !searchRange.start && !searchRange.end) return;
+    if (searchRange.error) return;
     cancelSearch();
     const requestId = `kafka-search-${active.id}-${++searchRequest.current}`;
     activeSearchId.current = requestId;
