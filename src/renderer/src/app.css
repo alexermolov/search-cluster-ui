@@ -1017,6 +1017,12 @@ body {
     max-width: 200px;
 }
 
+.kafka-search-date {
+    flex: 0 0 130px;
+    width: 130px;
+    min-width: 130px;
+}
+
 .kafka-search-history {
     margin-left: auto;
 }

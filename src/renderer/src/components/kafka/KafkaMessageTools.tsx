@@ -58,6 +58,13 @@ export type KafkaSearchControls = {
   onModeChange: (mode: KafkaSearchMode) => void;
   value: string;
   onValueChange: (value: string) => void;
+  /** Inclusive start date (YYYY-MM-DD, local); empty means no lower bound. */
+  startDate: string;
+  onStartDateChange: (value: string) => void;
+  /** Inclusive end date (YYYY-MM-DD, local); empty means no upper bound. */
+  endDate: string;
+  onEndDateChange: (value: string) => void;
+  dateError: string | null;
   onOpenCelEditor: () => void;
   onSearch: () => void;
   onCancel: () => void;
@@ -259,6 +266,24 @@ export function KafkaMessageTools({
               onClick={search.onOpenCelEditor}
             />
           )}
+          <input
+            type="date"
+            className="input kafka-search-date"
+            aria-label="Search history from date"
+            title="Start date for history search (optional)"
+            value={search.startDate}
+            disabled={!selectedTopic}
+            onChange={(event) => search.onStartDateChange(event.target.value)}
+          />
+          <input
+            type="date"
+            className="input kafka-search-date"
+            aria-label="Search history to date"
+            title="End date for history search (optional)"
+            value={search.endDate}
+            disabled={!selectedTopic}
+            onChange={(event) => search.onEndDateChange(event.target.value)}
+          />
           <button
             className="btn kafka-search-history kafka-tool-action"
             onClick={search.onSearch}
@@ -267,7 +292,8 @@ export function KafkaMessageTools({
               !search.value.trim() ||
               search.searching ||
               loadingMessages ||
-              (search.mode === "cel" && search.celError !== null)
+              (search.mode === "cel" && search.celError !== null) ||
+              search.dateError !== null
             }
           >
             Search history
@@ -279,6 +305,9 @@ export function KafkaMessageTools({
           )}
           {search.mode === "cel" && search.celError && (
             <span className="kafka-search-error">{search.celError}</span>
+          )}
+          {search.dateError && (
+            <span className="kafka-search-error">{search.dateError}</span>
           )}
         </div>
       </div>

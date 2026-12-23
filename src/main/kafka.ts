@@ -1167,7 +1167,8 @@ export async function fetchKafkaMessages(
 export async function searchKafkaMessages(
     cache: KafkaClientCache,
     config: KafkaConnection,
-    { topic, query, limit, mode = 'text' }: KafkaSearchInput,
+    { topic, query, limit, mode = 'text', startTime = null, endTime = null }:
+      KafkaSearchInput,
     signal: AbortSignal | undefined,
     onProgress: (progress: KafkaSearchProgress) => void,
   ): Promise<KafkaSearchResult> {
@@ -1177,6 +1178,12 @@ export async function searchKafkaMessages(
     if (!rawQuery) throw new Error('A search query is required')
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
       throw new Error('Search result limit must be between 1 and 100')
+    if (startTime != null && !Number.isFinite(startTime))
+      throw new Error('Search start time must be a valid timestamp')
+    if (endTime != null && !Number.isFinite(endTime))
+      throw new Error('Search end time must be a valid timestamp')
+    if (startTime != null && endTime != null && startTime > endTime)
+      throw new Error('Search start time must not be after the end time')
     if (signal?.aborted) throw new Error('Request cancelled')
     let celPredicate: CelPredicate | null = null
     if (mode === 'cel') {
@@ -1200,6 +1207,39 @@ export async function searchKafkaMessages(
 
       const starts = new Map(offsets.map((item) => [item.partition, BigInt(item.low)]))
       const ends = new Map(offsets.map((item) => [item.partition, BigInt(item.high)]))
+      // Narrow each partition's scan window with the broker's timestamp index
+      // so bounded searches do not walk the whole log.
+      if (startTime != null) {
+        try {
+          const byTime = await admin.fetchTopicOffsetsByTimestamp(normalizedTopic, startTime)
+          for (const { partition, offset } of byTime) {
+            const low = starts.get(partition)
+            const high = ends.get(partition)
+            if (low === undefined || high === undefined) continue
+            const candidate = BigInt(offset)
+            const bounded = candidate > high ? high : candidate
+            if (bounded > low) starts.set(partition, bounded)
+          }
+        } catch {
+          // Timestamp lookup unsupported or failed: fall back to a full scan;
+          // per-message timestamp filtering below still bounds the results.
+        }
+      }
+      if (endTime != null) {
+        try {
+          const byTime = await admin.fetchTopicOffsetsByTimestamp(normalizedTopic, endTime + 1)
+          for (const { partition, offset } of byTime) {
+            const low = starts.get(partition)
+            const high = ends.get(partition)
+            if (low === undefined || high === undefined) continue
+            const candidate = BigInt(offset)
+            const bounded = candidate < low ? low : candidate
+            if (bounded < high) ends.set(partition, bounded)
+          }
+        } catch {
+          /* fall back to per-message timestamp filtering */
+        }
+      }
       const finished = new Set<number>()
       const messages: KafkaMessage[] = []
       let scanned = 0
@@ -1298,21 +1338,27 @@ export async function searchKafkaMessages(
             if (offset >= start && offset < end) {
               scanned += 1
               let candidate: KafkaMessage | null = null
-              let matched: boolean
-              if (celPredicate) {
-                candidate = toKafkaMessage({
-                  topic: normalizedTopic,
-                  partition: batch.partition,
-                  message,
-                })
-                matched = celPredicate(kafkaMessageCelContext(candidate))
-              } else {
-                matched = kafkaMessageMatches(
-                  normalizedTopic,
-                  batch.partition,
-                  message,
-                  normalizedQuery,
-                )
+              let matched = false
+              const timestamp = message.timestamp ? Number(message.timestamp) : null
+              const withinTimeRange =
+                (startTime == null || (timestamp !== null && timestamp >= startTime)) &&
+                (endTime == null || (timestamp !== null && timestamp <= endTime))
+              if (withinTimeRange) {
+                if (celPredicate) {
+                  candidate = toKafkaMessage({
+                    topic: normalizedTopic,
+                    partition: batch.partition,
+                    message,
+                  })
+                  matched = celPredicate(kafkaMessageCelContext(candidate))
+                } else {
+                  matched = kafkaMessageMatches(
+                    normalizedTopic,
+                    batch.partition,
+                    message,
+                    normalizedQuery,
+                  )
+                }
               }
               if (matched) {
                 const candidatePosition = {

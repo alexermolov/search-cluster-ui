@@ -255,6 +255,10 @@ export interface KafkaSearchInput extends KafkaMessagesBaseInput {
   /** Plain text needle, or a CEL expression when `mode` is "cel". */
   query: string
   mode?: KafkaSearchMode
+  /** Inclusive lower bound on message timestamp (epoch ms); null/undefined ignores it. */
+  startTime?: number | null
+  /** Inclusive upper bound on message timestamp (epoch ms); null/undefined ignores it. */
+  endTime?: number | null
 }
 
 export interface KafkaSearchProgressEvent extends KafkaSearchProgress {

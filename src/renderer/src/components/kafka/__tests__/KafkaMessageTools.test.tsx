@@ -33,6 +33,11 @@ function makeTools(overrides: Partial<Props> = {}): Props {
       onModeChange: vi.fn(),
       value: "",
       onValueChange: vi.fn(),
+      startDate: "",
+      onStartDateChange: vi.fn(),
+      endDate: "",
+      onEndDateChange: vi.fn(),
+      dateError: null,
       onOpenCelEditor: vi.fn(),
       onSearch: vi.fn(),
       onCancel: vi.fn(),
@@ -137,6 +142,32 @@ describe("KafkaMessageTools", () => {
       target: { value: "cel" },
     });
     expect(props.search.onModeChange).toHaveBeenCalledWith("cel");
+  });
+
+  it("reports search date range edits", () => {
+    const props = makeTools();
+    render(<KafkaMessageTools {...props} />);
+    fireEvent.change(screen.getByLabelText("Search history from date"), {
+      target: { value: "2026-01-01" },
+    });
+    fireEvent.change(screen.getByLabelText("Search history to date"), {
+      target: { value: "2026-01-02" },
+    });
+    expect(props.search.onStartDateChange).toHaveBeenCalledWith("2026-01-01");
+    expect(props.search.onEndDateChange).toHaveBeenCalledWith("2026-01-02");
+  });
+
+  it("blocks search when the date range is invalid", () => {
+    const invalid = makeTools({
+      search: {
+        ...makeTools().search,
+        value: "needle",
+        dateError: "Start date is after end date",
+      },
+    });
+    render(<KafkaMessageTools {...invalid} />);
+    expect(screen.getByText("Start date is after end date")).toBeInTheDocument();
+    expect(screen.getByText("Search history").closest("button")).toBeDisabled();
   });
 
   it("renders schema options when decoding with avro", () => {

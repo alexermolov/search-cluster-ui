@@ -66,6 +66,34 @@ const LIVE_TAIL_INTERVAL_MS = 3000;
 const LIVE_TAIL_LIMIT = 100;
 const LIVE_TAIL_MAX_MESSAGES = 1000;
 
+/** Parse a `YYYY-MM-DD` date input as local start-of-day epoch ms. */
+function parseLocalDateStart(value: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const time = new Date(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+  ).getTime();
+  return Number.isNaN(time) ? null : time;
+}
+
+/** Parse a `YYYY-MM-DD` date input as local end-of-day epoch ms. */
+function parseLocalDateEnd(value: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const time = new Date(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+    23,
+    59,
+    59,
+    999,
+  ).getTime();
+  return Number.isNaN(time) ? null : time;
+}
+
 export function KafkaWorkspace({
   onClose,
   isActive = true,
@@ -121,6 +149,8 @@ export function KafkaWorkspace({
     }
   });
   const [celEditorOpen, setCelEditorOpen] = useState(false);
+  const [searchStartDate, setSearchStartDate] = useState("");
+  const [searchEndDate, setSearchEndDate] = useState("");
   const [searchResults, setSearchResults] = useState<KafkaMessage[] | null>(
     null,
   );
@@ -318,6 +348,18 @@ export function KafkaWorkspace({
       return { predicate: null, error: errorMessage(reason) };
     }
   }, [search, searchMode]);
+  const searchRange = useMemo(() => {
+    const start = parseLocalDateStart(searchStartDate);
+    const end = parseLocalDateEnd(searchEndDate);
+    return {
+      start,
+      end,
+      error:
+        start !== null && end !== null && start > end
+          ? "Start date is after end date"
+          : null,
+    };
+  }, [searchStartDate, searchEndDate]);
   const visibleMessages = useMemo(() => {
     if (searchResults !== null) return searchResults;
     const needle = search.trim();
@@ -665,7 +707,14 @@ export function KafkaWorkspace({
     try {
       const result = await api.searchKafkaMessages(
         active.id,
-        { topic: selectedTopic, query: search, limit, mode: searchMode },
+        {
+          topic: selectedTopic,
+          query: search,
+          limit,
+          mode: searchMode,
+          startTime: searchRange.start,
+          endTime: searchRange.end,
+        },
         requestId,
         (progress) => {
           if (activeSearchId.current !== requestId) return;
@@ -1120,6 +1169,21 @@ export function KafkaWorkspace({
                       setSearchResults(null);
                       setSearchScanned(0);
                     },
+                    startDate: searchStartDate,
+                    onStartDateChange: (value) => {
+                      cancelSearch();
+                      setSearchStartDate(value);
+                      setSearchResults(null);
+                      setSearchScanned(0);
+                    },
+                    endDate: searchEndDate,
+                    onEndDateChange: (value) => {
+                      cancelSearch();
+                      setSearchEndDate(value);
+                      setSearchResults(null);
+                      setSearchScanned(0);
+                    },
+                    dateError: searchRange.error,
                     onOpenCelEditor: () => setCelEditorOpen(true),
                     onSearch: () => void searchTopic(),
                     onCancel: cancelSearch,
