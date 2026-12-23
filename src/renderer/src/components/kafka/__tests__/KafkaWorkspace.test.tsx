@@ -17,6 +17,8 @@ const apiMock = vi.hoisted(() => ({
   cancelRequest: vi.fn(),
   exportKafkaConnections: vi.fn(),
   importKafkaConnections: vi.fn(),
+  listBookmarks: vi.fn().mockResolvedValue({}),
+  saveBookmarks: vi.fn().mockResolvedValue([]),
 }));
 
 vi.mock("../../../api", () => ({

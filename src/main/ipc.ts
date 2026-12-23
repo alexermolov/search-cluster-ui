@@ -32,6 +32,7 @@ import type {
 } from '../shared/types'
 import { createClient, type ClusterClient } from './clients'
 import { hitsToCsv, hitsToJson } from './exporters'
+import type { BookmarkStore } from './store/bookmarks'
 import type { ConnectionStore } from './store/connections'
 import type { KafkaConnectionStore } from './store/kafka-connections'
 import type { KafkaProduceHistoryStore } from './store/kafka-produce-history'
@@ -219,6 +220,7 @@ export function registerIpcHandlers(
   redisStore: RedisConnectionStore,
   postmanStore: PostmanCollectionStore,
   produceHistoryStore: KafkaProduceHistoryStore,
+  bookmarkStore: BookmarkStore,
 ): { kafkaCache: KafkaClientCache; mockServer: MockServerManager } {
   const cache = new ClientCache()
   const clientFor = (id: string): ClusterClient => cache.get(id, store.list())
@@ -1035,6 +1037,11 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC.PostmanMockServerLogsClear, () => {
     mockServer.clearLogs()
   })
+
+  ipcMain.handle(IPC.BookmarksList, () => bookmarkStore.list())
+  ipcMain.handle(IPC.BookmarksSave, (_e, key: string, names: string[]) =>
+    bookmarkStore.save(key, names),
+  )
 
   // Streaming lifecycle of each live socket is forwarded to the window that
   // opened it, tagged with the caller's connection id so dialogs can filter.

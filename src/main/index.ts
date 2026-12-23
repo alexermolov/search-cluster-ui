@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { app, BrowserWindow } from 'electron'
 import { registerIpcHandlers } from './ipc'
+import { BookmarkStore } from './store/bookmarks'
 import { ConnectionStore } from './store/connections'
 import { KafkaConnectionStore } from './store/kafka-connections'
 import { KafkaProduceHistoryStore } from './store/kafka-produce-history'
@@ -48,6 +49,7 @@ app.whenReady().then(() => {
     new RedisConnectionStore(),
     new PostmanCollectionStore(),
     new KafkaProduceHistoryStore(),
+    new BookmarkStore(),
   )
 
   createMainWindow()

@@ -151,6 +151,8 @@ export const IPC = {
   RedisConnectionsImport: 'redis:connections-import',
   AllConnectionsExport: 'connections:all-export',
   AllConnectionsImport: 'connections:all-import',
+  BookmarksList: 'bookmarks:list',
+  BookmarksSave: 'bookmarks:save',
   PostmanCollectionsList: 'postman:collections-list',
   PostmanCollectionSave: 'postman:collection-save',
   PostmanCollectionDelete: 'postman:collection-delete',
@@ -560,6 +562,9 @@ export interface ElectronApi {
     kafka: StoredKafkaConnection[]
     redis: StoredRedisConnection[]
   }>
+  /** Persisted bookmark lists keyed by scope (see `bookmarkStorageKey`). */
+  listBookmarks(): Promise<Record<string, string[]>>
+  saveBookmarks(key: string, names: string[]): Promise<string[]>
   listPostmanCollections(): Promise<PostmanCollection[]>
   savePostmanCollection(collection: PostmanCollection): Promise<PostmanCollection>
   deletePostmanCollection(id: string): Promise<void>

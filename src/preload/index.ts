@@ -178,6 +178,9 @@ const api: ElectronApi = {
     ipcRenderer.invoke(IPC.RedisConnectionsImport),
   exportAllConnections: () => ipcRenderer.invoke(IPC.AllConnectionsExport),
   importAllConnections: () => ipcRenderer.invoke(IPC.AllConnectionsImport),
+  listBookmarks: () => ipcRenderer.invoke(IPC.BookmarksList),
+  saveBookmarks: (key, names) =>
+    ipcRenderer.invoke(IPC.BookmarksSave, key, names),
   listPostmanCollections: () => ipcRenderer.invoke(IPC.PostmanCollectionsList),
   savePostmanCollection: (collection) =>
     ipcRenderer.invoke(IPC.PostmanCollectionSave, collection),
