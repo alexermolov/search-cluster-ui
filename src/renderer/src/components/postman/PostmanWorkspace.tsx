@@ -92,7 +92,13 @@ import {
   type PromptState,
 } from "./workspaceHelpers";
 
-export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
+export function PostmanWorkspace({
+  onClose,
+  isActive = true,
+}: {
+  onClose: () => void;
+  isActive?: boolean;
+}) {
   const [collections, setCollections] = useState<PostmanCollection[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(
@@ -1271,6 +1277,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     confirm !== null;
 
   useEffect(() => {
+    if (!isActive) return;
     function onKeyDown(event: KeyboardEvent): void {
       if (dialogOpenRef.current) return;
       if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
@@ -1280,7 +1287,7 @@ export function PostmanWorkspace({ onClose }: { onClose: () => void }) {
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [isActive]);
 
   // Persist panel sizes so the workspace reopens with the same layout.
   const layoutSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);

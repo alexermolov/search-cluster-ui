@@ -7,11 +7,12 @@ import { useApp } from "./store";
  *  - Ctrl/Cmd+R and F5 — refresh cluster (preventDefault keeps the webview
  *    from doing a full reload, which would reset app state)
  */
-export function useHotkeys(): void {
+export function useHotkeys(enabled = true): void {
   const setPaletteOpen = useApp((s) => s.setPaletteOpen);
   const refresh = useApp((s) => s.refreshCluster);
 
   useEffect(() => {
+    if (!enabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "k") {
@@ -24,5 +25,5 @@ export function useHotkeys(): void {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [setPaletteOpen, refresh]);
+  }, [enabled, setPaletteOpen, refresh]);
 }

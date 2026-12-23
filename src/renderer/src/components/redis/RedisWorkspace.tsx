@@ -29,7 +29,13 @@ import { useRedisServerInfo } from "./hooks/useRedisServerInfo";
 import { useRedisClusterInfo } from "./hooks/useRedisClusterInfo";
 import { useRedisConsole } from "./hooks/useRedisConsole";
 
-export function RedisWorkspace({ onClose }: { onClose: () => void }) {
+export function RedisWorkspace({
+  onClose,
+  isActive = true,
+}: {
+  onClose: () => void;
+  isActive?: boolean;
+}) {
   const [connections, setConnections] = useState<StoredRedisConnection[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [tab, setTab] = useState<RedisTab>("keys");
@@ -171,6 +177,7 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
   }, []);
 
   useEffect(() => {
+    if (!isActive) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "k") {
@@ -185,7 +192,7 @@ export function RedisWorkspace({ onClose }: { onClose: () => void }) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, tab, reloadKeys, loadServer]);
+  }, [isActive, active, tab, reloadKeys, loadServer]);
 
   async function saveConnection(input: RedisConnectionInput): Promise<void> {
     const saved = await api.saveRedisConnection(input);

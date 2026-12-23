@@ -22,8 +22,8 @@ const TABS: Tab[] = [
   "settings",
 ];
 
-export function Workspace() {
-  useHotkeys();
+export function Workspace({ isActive = true }: { isActive?: boolean }) {
+  useHotkeys(isActive);
   const active = useApp(
     (s) => s.connections.find((c) => c.id === s.activeId) ?? null,
   );

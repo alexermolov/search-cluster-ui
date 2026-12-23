@@ -66,7 +66,13 @@ const LIVE_TAIL_INTERVAL_MS = 3000;
 const LIVE_TAIL_LIMIT = 100;
 const LIVE_TAIL_MAX_MESSAGES = 1000;
 
-export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
+export function KafkaWorkspace({
+  onClose,
+  isActive = true,
+}: {
+  onClose: () => void;
+  isActive?: boolean;
+}) {
   const [connections, setConnections] = useState<StoredKafkaConnection[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const topicBookmarks = useBookmarks(
@@ -485,6 +491,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
   }, [reloadTopics]);
 
   useEffect(() => {
+    if (!isActive) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "k") {
@@ -499,7 +506,7 @@ export function KafkaWorkspace({ onClose }: { onClose: () => void }) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeId, viewMode, reloadConsumerGroups, reloadTopics]);
+  }, [isActive, activeId, viewMode, reloadConsumerGroups, reloadTopics]);
 
   async function save(input: KafkaConnectionInput): Promise<void> {
     const saved = await api.saveKafkaConnection(input);
