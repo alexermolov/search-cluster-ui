@@ -69,10 +69,10 @@ function persist(sizes: JsonFontSizes): void {
 function readCheckUpdates(): boolean {
   try {
     const raw = localStorage.getItem(CHECK_UPDATES_KEY);
-    if (raw === null) return true;
+    if (raw === null) return false;
     return raw === "true";
   } catch {
-    return true;
+    return false;
   }
 }
 
