@@ -108,7 +108,7 @@ export function KafkaMessageTools({
   const { thrift, avro, protobuf } = decode;
   return (
     <div className="kafka-message-tools">
-      <div className="kafka-tool-group">
+      <div className="kafka-tool-group kafka-tool-group--load">
         <div className="kafka-tool-label">Load messages</div>
         <div className="kafka-tool-controls">
           <select
@@ -231,7 +231,7 @@ export function KafkaMessageTools({
           </label>
         </div>
       </div>
-      <div className="kafka-tool-group">
+      <div className="kafka-tool-group kafka-tool-group--search">
         <div className="kafka-tool-label">Filter / search</div>
         <div className="kafka-tool-controls">
           <select
@@ -311,7 +311,7 @@ export function KafkaMessageTools({
           )}
         </div>
       </div>
-      <div className="kafka-tool-group">
+      <div className="kafka-tool-group kafka-tool-group--topic">
         <div className="kafka-tool-label">Topic actions</div>
         <div className="kafka-tool-controls">
           <button
@@ -337,7 +337,7 @@ export function KafkaMessageTools({
           </button>
         </div>
       </div>
-      <div className="kafka-tool-group">
+      <div className="kafka-tool-group kafka-tool-group--decode">
         <div className="kafka-tool-label">Decode</div>
         <div className="kafka-tool-controls">
           {decode.format === "thrift" && (

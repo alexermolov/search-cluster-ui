@@ -923,27 +923,77 @@ body {
 .kafka-message-tools {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
 }
 
 .kafka-tool-group {
+    --group-accent: var(--accent);
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 14px;
     min-width: 0;
-    padding: 7px 10px;
-    border-radius: 6px;
+    padding: 8px 12px 8px 14px;
+    border: 1px solid var(--border-soft);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--bg-panel) 82%, var(--bg-elevated));
+    overflow: hidden;
+    transition:
+        border-color 0.15s ease,
+        background 0.15s ease;
 }
 
-.kafka-tool-group:nth-child(even) {
-    background: color-mix(in srgb, var(--bg-elevated) 55%, transparent);
+.kafka-tool-group::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 3px;
+    background: var(--group-accent);
+    opacity: 0.9;
+}
+
+.kafka-tool-group:hover {
+    border-color: color-mix(in srgb, var(--group-accent) 45%, var(--border));
+}
+
+.kafka-tool-group--load {
+    --group-accent: var(--accent);
+}
+
+.kafka-tool-group--search {
+    --group-accent: var(--green);
+}
+
+.kafka-tool-group--topic {
+    --group-accent: var(--yellow);
+}
+
+.kafka-tool-group--decode {
+    --group-accent: #a371f7;
+}
+
+:root[data-theme="light"] .kafka-tool-group--decode {
+    --group-accent: #8250df;
 }
 
 .kafka-tool-label {
-    flex: 0 0 100px;
-    color: var(--text-dim);
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    flex: 0 0 112px;
+    color: var(--text);
     font-size: 12px;
     font-weight: 600;
+}
+
+.kafka-tool-label::before {
+    content: "";
+    flex: 0 0 auto;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--group-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--group-accent) 22%, transparent);
 }
 
 .kafka-tool-controls {
