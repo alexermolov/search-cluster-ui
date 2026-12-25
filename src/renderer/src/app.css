@@ -690,7 +690,6 @@ body {
     gap: 7px;
     min-width: 0;
     padding: 9px;
-    border: 1px solid transparent;
     border-radius: 6px;
     background: none;
     color: var(--text);
@@ -699,10 +698,12 @@ body {
     cursor: pointer;
 }
 
-.kafka-consumer-row:hover,
-.kafka-consumer-row.active {
-    border-color: var(--border);
+.kafka-consumer-row:hover {
     background: var(--bg-elevated);
+}
+
+.kafka-consumer-row.active {
+    background: color-mix(in srgb, var(--accent) 18%, var(--bg-elevated));
 }
 
 .kafka-consumer-row-name {
@@ -882,7 +883,6 @@ body {
     justify-content: space-between;
     gap: 8px;
     padding: 8px;
-    border: 1px solid transparent;
     border-radius: 6px;
     background: none;
     color: var(--text);
@@ -891,10 +891,12 @@ body {
     cursor: pointer;
 }
 
-.kafka-topic:hover,
-.kafka-topic.active {
+.kafka-topic:hover {
     background: var(--bg-elevated);
-    border-color: var(--border);
+}
+
+.kafka-topic.active {
+    background: color-mix(in srgb, var(--accent) 18%, var(--bg-elevated));
 }
 
 .kafka-topic span:first-child {
@@ -4502,7 +4504,6 @@ button.dropdown-item {
     justify-content: space-between;
     gap: 8px;
     padding: 8px;
-    border: 1px solid transparent;
     border-radius: 6px;
     background: none;
     color: var(--text);
@@ -4511,10 +4512,12 @@ button.dropdown-item {
     cursor: pointer;
 }
 
-.kafka-topic-row:hover,
-.kafka-topic-row.active {
+.kafka-topic-row:hover {
     background: var(--bg-elevated);
-    border-color: var(--border);
+}
+
+.kafka-topic-row.active {
+    background: color-mix(in srgb, var(--accent) 18%, var(--bg-elevated));
 }
 
 .kafka-topic-row .topic-name {
