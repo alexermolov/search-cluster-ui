@@ -83,7 +83,10 @@ export type KafkaDecodeControls = {
   format: DecodeFormat;
   onFormatChange: (format: DecodeFormat) => void;
   onOpenSettings: () => void;
-  thrift: Pick<ThriftDecode, "profiles" | "selectedProfileId" | "onSelectProfile">;
+  thrift: Pick<
+    ThriftDecode,
+    "profiles" | "selectedProfileId" | "onSelectProfile"
+  >;
   avro: AvroDecode;
   protobuf: ProtobufDecode;
 };
@@ -120,11 +123,7 @@ export function KafkaMessageTools({
             value={fetch.mode}
             onChange={(event) => {
               const mode = event.target.value;
-              if (
-                mode === "beginning" ||
-                mode === "end" ||
-                mode === "offset"
-              ) {
+              if (mode === "beginning" || mode === "end" || mode === "offset") {
                 fetch.onModeChange(mode);
               }
             }}
@@ -145,11 +144,14 @@ export function KafkaMessageTools({
                 }
                 disabled={!selectedTopic || loadingMessages}
               >
-                {Array.from({ length: fetch.partitionCount }, (_, partition) => (
-                  <option key={partition} value={partition}>
-                    Partition {partition}
-                  </option>
-                ))}
+                {Array.from(
+                  { length: fetch.partitionCount },
+                  (_, partition) => (
+                    <option key={partition} value={partition}>
+                      Partition {partition}
+                    </option>
+                  ),
+                )}
               </select>
               <input
                 className="input kafka-offset"
@@ -165,20 +167,77 @@ export function KafkaMessageTools({
               </span>
             </>
           )}
-          <select
-            className="input kafka-limit"
-            aria-label="Messages per page"
-            title="Messages per page"
-            value={fetch.limit}
-            onChange={(event) => fetch.onLimitChange(Number(event.target.value))}
-            disabled={!selectedTopic || loadingMessages}
-          >
-            {[10, 20, 50, 100].map((count) => (
-              <option key={count} value={count}>
-                {count} per page
-              </option>
-            ))}
-          </select>
+          <div className="kafka-fetch-left">
+            <select
+              className="input kafka-limit"
+              aria-label="Messages per page"
+              title="Messages per page"
+              value={fetch.limit}
+              onChange={(event) =>
+                fetch.onLimitChange(Number(event.target.value))
+              }
+              disabled={!selectedTopic || loadingMessages}
+            >
+              {[10, 20, 50, 100].map((count) => (
+                <option key={count} value={count}>
+                  {count} per page
+                </option>
+              ))}
+            </select>
+
+            <div className="kafka-pager">
+              <label
+                className={`kafka-live-toggle${!selectedTopic ? " disabled" : ""}`}
+                title="Continuously poll new messages from the tail of this topic"
+              >
+                <input
+                  type="checkbox"
+                  checked={fetch.liveTail}
+                  disabled={!selectedTopic}
+                  onChange={(event) =>
+                    fetch.onLiveTailChange(event.target.checked)
+                  }
+                />
+                {fetch.liveTail && selectedTopic ? (
+                  <span className="kafka-live-dot" aria-hidden="true" />
+                ) : null}
+                Live tail
+              </label>
+
+              <button
+                className="btn kafka-page-prev"
+                onClick={fetch.onPrevPage}
+                disabled={
+                  !selectedTopic ||
+                  loadingMessages ||
+                  fetch.paginationDisabled ||
+                  !fetch.hasPrevPage
+                }
+                title="Previous page"
+              >
+                ‹ Prev
+              </button>
+
+              <span className="muted kafka-page-indicator">
+                Page {fetch.pageIndex + 1}
+              </span>
+
+              <button
+                className="btn kafka-page-next"
+                onClick={fetch.onNextPage}
+                disabled={
+                  !selectedTopic ||
+                  loadingMessages ||
+                  fetch.paginationDisabled ||
+                  !fetch.hasNextPage
+                }
+                title="Next page"
+              >
+                Next ›
+              </button>
+            </div>
+          </div>
+
           <button
             className="btn btn-primary kafka-tool-action"
             onClick={fetch.onLoad}
@@ -186,152 +245,108 @@ export function KafkaMessageTools({
           >
             {loadingMessages ? "Loading…" : "Load"}
           </button>
-          <div className="kafka-pager">
-            <button
-              className="btn kafka-page-prev"
-              onClick={fetch.onPrevPage}
-              disabled={
-                !selectedTopic ||
-                loadingMessages ||
-                fetch.paginationDisabled ||
-                !fetch.hasPrevPage
-              }
-              title="Previous page"
-            >
-              ‹ Prev
-            </button>
-            <span className="muted kafka-page-indicator">
-              Page {fetch.pageIndex + 1}
-            </span>
-            <button
-              className="btn kafka-page-next"
-              onClick={fetch.onNextPage}
-              disabled={
-                !selectedTopic ||
-                loadingMessages ||
-                fetch.paginationDisabled ||
-                !fetch.hasNextPage
-              }
-              title="Next page"
-            >
-              Next ›
-            </button>
-          </div>
-          <label
-            className={`kafka-live-toggle${!selectedTopic ? " disabled" : ""}`}
-            title="Continuously poll new messages from the tail of this topic"
-          >
-            <input
-              type="checkbox"
-              checked={fetch.liveTail}
-              disabled={!selectedTopic}
-              onChange={(event) => fetch.onLiveTailChange(event.target.checked)}
-            />
-            {fetch.liveTail && selectedTopic ? (
-              <span className="kafka-live-dot" aria-hidden="true" />
-            ) : null}
-            Live tail
-          </label>
         </div>
       </div>
       <div className="kafka-tool-group kafka-tool-group--search">
         <div className="kafka-tool-label">Filter / search</div>
         <div className="kafka-tool-controls">
-          <select
-            className="input kafka-search-mode"
-            aria-label="Search query language"
-            value={search.mode}
-            onChange={(event) =>
-              search.onModeChange(event.target.value as KafkaSearchMode)
-            }
-            disabled={!selectedTopic}
-          >
-            <option value="text">Text</option>
-            <option value="cel">CEL</option>
-          </select>
-          {search.mode === "text" ? (
-            <input
-              className="input kafka-search-input"
-              value={search.value}
-              placeholder="Filter loaded messages or search topic history…"
+          <div className="kafka-search-left">
+            <select
+              className="input kafka-search-mode"
+              aria-label="Search query language"
+              value={search.mode}
+              onChange={(event) =>
+                search.onModeChange(event.target.value as KafkaSearchMode)
+              }
               disabled={!selectedTopic}
-              onChange={(event) => search.onValueChange(event.target.value)}
-            />
-          ) : (
-            <input
-              className="input kafka-search-input"
-              readOnly
-              value={search.value}
-              placeholder="Edit filter for loaded messages and history…"
-              disabled={!selectedTopic}
-              onClick={search.onOpenCelEditor}
-            />
-          )}
-          <div className="kafka-date-range">
-            <button
-              type="button"
-              className={`btn kafka-date-toggle${dateRangeActive ? " active" : ""}`}
-              aria-expanded={dateRangeOpen}
-              disabled={!selectedTopic}
-              title="Limit history search to a time range"
-              onClick={() => setDateRangeOpen((open) => !open)}
             >
-              Date range{dateRangeActive ? " •" : ""}
-            </button>
-            {dateRangeOpen && (
-              <div
-                className="kafka-date-popover"
-                role="dialog"
-                aria-label="History search date range"
-              >
-                <label className="kafka-date-field">
-                  <span>From</span>
-                  <input
-                    type="datetime-local"
-                    step={1}
-                    className="input kafka-search-date"
-                    aria-label="Search history from time"
-                    value={search.startDate}
-                    onChange={(event) =>
-                      search.onStartDateChange(event.target.value)
-                    }
-                  />
-                </label>
-                <label className="kafka-date-field">
-                  <span>To</span>
-                  <input
-                    type="datetime-local"
-                    step={1}
-                    className="input kafka-search-date"
-                    aria-label="Search history to time"
-                    value={search.endDate}
-                    onChange={(event) =>
-                      search.onEndDateChange(event.target.value)
-                    }
-                  />
-                </label>
-                <div className="kafka-date-popover-actions">
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={!dateRangeActive}
-                    onClick={() => {
-                      search.onStartDateChange("");
-                      search.onEndDateChange("");
-                    }}
-                  >
-                    Clear
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => setDateRangeOpen(false)}
-                  >
-                    Done
-                  </button>
-                </div>
-              </div>
+              <option value="text">Text</option>
+              <option value="cel">CEL</option>
+            </select>
+            {search.mode === "text" ? (
+              <input
+                className="input kafka-search-input"
+                value={search.value}
+                placeholder="Filter loaded messages or search topic history…"
+                disabled={!selectedTopic}
+                onChange={(event) => search.onValueChange(event.target.value)}
+              />
+            ) : (
+              <input
+                className="input kafka-search-input"
+                readOnly
+                value={search.value}
+                placeholder="Edit filter for loaded messages and history…"
+                disabled={!selectedTopic}
+                onClick={search.onOpenCelEditor}
+              />
             )}
+            <div className="kafka-date-range">
+              <button
+                type="button"
+                className={`btn kafka-date-toggle${dateRangeActive ? " active" : ""}`}
+                aria-expanded={dateRangeOpen}
+                disabled={!selectedTopic}
+                title="Limit history search to a time range"
+                onClick={() => setDateRangeOpen((open) => !open)}
+              >
+                Date range{dateRangeActive ? " •" : ""}
+              </button>
+              {dateRangeOpen && (
+                <div
+                  className="kafka-date-popover"
+                  role="dialog"
+                  aria-label="History search date range"
+                >
+                  <label className="kafka-date-field">
+                    <span>From</span>
+                    <input
+                      type="datetime-local"
+                      step={1}
+                      className="input kafka-search-date"
+                      aria-label="Search history from time"
+                      value={search.startDate}
+                      onChange={(event) =>
+                        search.onStartDateChange(event.target.value)
+                      }
+                    />
+                  </label>
+                  <label className="kafka-date-field">
+                    <span>To</span>
+                    <input
+                      type="datetime-local"
+                      step={1}
+                      className="input kafka-search-date"
+                      aria-label="Search history to time"
+                      value={search.endDate}
+                      onChange={(event) =>
+                        search.onEndDateChange(event.target.value)
+                      }
+                    />
+                  </label>
+                  <div className="kafka-date-popover-actions">
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={!dateRangeActive}
+                      onClick={() => {
+                        search.onStartDateChange("");
+                        search.onEndDateChange("");
+                      }}
+                    >
+                      Clear
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => setDateRangeOpen(false)}
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
           <button
             className="btn kafka-search-history kafka-tool-action"
@@ -345,7 +360,7 @@ export function KafkaMessageTools({
               search.dateError !== null
             }
           >
-            Search history
+            Search
           </button>
           {search.searching && (
             <button className="btn" onClick={search.onCancel}>
@@ -393,9 +408,7 @@ export function KafkaMessageTools({
             <select
               className="input kafka-profile-select"
               value={thrift.selectedProfileId}
-              onChange={(event) =>
-                thrift.onSelectProfile(event.target.value)
-              }
+              onChange={(event) => thrift.onSelectProfile(event.target.value)}
               disabled={!thrift.profiles.length}
             >
               <option value="">

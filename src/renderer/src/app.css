@@ -624,15 +624,15 @@ body {
 }
 
 .kafka-consumers-mode .kafka-topics {
-    padding: 16px 12px;
+    padding: 10px 12px;
 }
 
 .kafka-topics {
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 16px;
+    gap: 4px;
+    padding: 8px 16px;
     border-right: 1px solid var(--border-soft);
 }
 
@@ -783,7 +783,7 @@ body {
     flex-direction: column;
     gap: 5px;
     min-width: 0;
-    padding: 12px;
+    padding: 8px;
     border: 1px solid var(--border-soft);
     border-radius: var(--radius);
     background: var(--bg-panel);
@@ -815,7 +815,7 @@ body {
 }
 
 .kafka-consumer-empty {
-    padding: 12px;
+    padding: 8px;
     border: 1px dashed var(--border);
     border-radius: var(--radius);
     font-size: 12px;
@@ -907,7 +907,7 @@ body {
 
 .kafka-empty-topics,
 .kafka-empty-messages {
-    padding: 16px 8px;
+    padding: 10px 8px;
     text-align: center;
 }
 
@@ -916,14 +916,14 @@ body {
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding: 16px 20px;
+    gap: 4px;
+    padding: 0 20px 8px;
 }
 
 .kafka-message-tools {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: 4px 6px;
 }
 
 .kafka-tool-group--load,
@@ -937,7 +937,7 @@ body {
     align-items: center;
     gap: 14px;
     min-width: 0;
-    padding: 8px 12px;
+    padding: 5px 12px;
     border: 1px solid var(--border-soft);
     border-left: 3px solid var(--group-accent);
     border-radius: 8px;
@@ -997,9 +997,36 @@ body {
     flex: 0 0 auto;
 }
 
-.kafka-tool-group--topic .kafka-tool-controls,
+.kafka-tool-group--topic .kafka-tool-controls {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
 .kafka-tool-group--decode .kafka-tool-controls {
     flex-wrap: wrap;
+}
+
+.kafka-tool-group--decode .kafka-tool-controls > .btn:last-child {
+    margin-left: auto;
+}
+
+.kafka-tool-group--load .kafka-tool-controls,
+.kafka-tool-group--search .kafka-tool-controls {
+    justify-content: space-between;
+}
+
+.kafka-tool-group--load .kafka-fetch-left,
+.kafka-tool-group--search .kafka-search-left {
+    flex: 1;
+    min-width: 0;
+}
+
+.kafka-fetch-left,
+.kafka-search-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
 }
 
 .kafka-tool-controls {
@@ -1107,6 +1134,9 @@ body {
 }
 
 .kafka-date-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     height: 30px;
     padding: 4px 8px;
     font-size: 12px;
@@ -1373,7 +1403,7 @@ body {
 
 .kafka-limit {
     min-width: 125px;
-    max-width: 500px;
+    max-width: 300px;
 }
 
 .kafka-offset-hint {
@@ -1388,11 +1418,11 @@ body {
 .kafka-message-list {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 4px;
 }
 
 .kafka-message {
-    padding: 12px;
+    padding: 8px 12px;
     border: 1px solid var(--border-soft);
     border-radius: var(--radius);
     background: var(--bg-panel);
@@ -2507,7 +2537,7 @@ body {
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    padding: 14px 20px;
+    padding: 3px 20px;
     border-bottom: 1px solid var(--border-soft);
 }
 
@@ -4875,6 +4905,12 @@ button.dropdown-item {
 
 .kafka-profile-select {
     min-width: 160px;
+}
+
+.kafka-tool-group--decode .kafka-profile-select {
+    flex: 1 1 auto;
+    width: auto;
+    max-width: none;
 }
 
 .kafka-struct-select {
