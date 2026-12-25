@@ -81,10 +81,8 @@ export type KafkaTopicActions = {
 export type KafkaDecodeControls = {
   format: DecodeFormat;
   onFormatChange: (format: DecodeFormat) => void;
-  onOpenThriftProfiles: () => void;
-  onOpenAvroProfiles: () => void;
-  onOpenProtobufProfiles: () => void;
-  thrift: ThriftDecode;
+  onOpenSettings: () => void;
+  thrift: Pick<ThriftDecode, "profiles" | "selectedProfileId" | "onSelectProfile">;
   avro: AvroDecode;
   protobuf: ProtobufDecode;
 };
@@ -342,63 +340,24 @@ export function KafkaMessageTools({
       <div className="kafka-tool-group">
         <div className="kafka-tool-label">Decode</div>
         <div className="kafka-tool-controls">
-          <select
-            className="input"
-            value={decode.format}
-            onChange={(event) =>
-              decode.onFormatChange(event.target.value as DecodeFormat)
-            }
-          >
-            <option value="thrift">Thrift</option>
-            <option value="avro">Avro</option>
-            <option value="protobuf">Protobuf</option>
-          </select>
-          <button className="btn" onClick={decode.onOpenThriftProfiles}>
-            Thrift profiles
-          </button>
-          <button className="btn" onClick={decode.onOpenAvroProfiles}>
-            Avro profiles
-          </button>
-          <button className="btn" onClick={decode.onOpenProtobufProfiles}>
-            Protobuf profiles
-          </button>
           {decode.format === "thrift" && (
-            <>
-              <select
-                className="input kafka-profile-select"
-                value={thrift.selectedProfileId}
-                onChange={(event) =>
-                  thrift.onSelectProfile(event.target.value)
-                }
-                disabled={!thrift.profiles.length}
-              >
-                <option value="">
-                  {thrift.profiles.length ? "Select profile…" : "No profiles"}
+            <select
+              className="input kafka-profile-select"
+              value={thrift.selectedProfileId}
+              onChange={(event) =>
+                thrift.onSelectProfile(event.target.value)
+              }
+              disabled={!thrift.profiles.length}
+            >
+              <option value="">
+                {thrift.profiles.length ? "Select profile…" : "No profiles"}
+              </option>
+              {thrift.profiles.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
                 </option>
-                {thrift.profiles.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-              {thrift.selectedProfileId && (
-                <select
-                  className="input kafka-struct-select"
-                  value={thrift.selectedStructName}
-                  onChange={(event) => thrift.onSelectStruct(event.target.value)}
-                  disabled={!thrift.structs.length || thrift.loadingStructs}
-                >
-                  <option value="">
-                    {thrift.loadingStructs ? "Parsing…" : "Select struct…"}
-                  </option>
-                  {thrift.structs.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </>
+              ))}
+            </select>
           )}
           {decode.format === "avro" && (
             <select
@@ -434,6 +393,9 @@ export function KafkaMessageTools({
               ))}
             </select>
           )}
+          <button className="btn" onClick={decode.onOpenSettings}>
+            Settings
+          </button>
         </div>
       </div>
     </div>

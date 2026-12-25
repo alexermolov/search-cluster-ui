@@ -29,9 +29,7 @@ import { bookmarkStorageKey, bookmarkedFirst, useBookmarks } from "../../bookmar
 import { shareConnection, decodeFromBase64 } from "../../share";
 import { useApp } from "../../store";
 import { ImportDialog } from "../ImportDialog";
-import { KafkaThriftProfilesDialog } from "./KafkaThriftProfilesDialog";
-import { KafkaAvroProfilesDialog } from "./KafkaAvroProfilesDialog";
-import { KafkaProtobufProfilesDialog } from "./KafkaProtobufProfilesDialog";
+import { KafkaDecodeSettingsModal } from "./KafkaDecodeSettingsModal";
 import {
   KafkaBatchSendDialog,
   type KafkaBatchProduceDraft,
@@ -113,9 +111,7 @@ export function KafkaWorkspace({
     loadingProfileStructs,
     decoder,
   } = useKafkaProfiles();
-  const [profilesOpen, setProfilesOpen] = useState(false);
-  const [avroProfilesOpen, setAvroProfilesOpen] = useState(false);
-  const [protobufProfilesOpen, setProtobufProfilesOpen] = useState(false);
+  const [decodeSettingsOpen, setDecodeSettingsOpen] = useState(false);
   const [totalMessages, setTotalMessages] = useState(0);
   const [search, setSearch] = useState("");
   const [searchMode, setSearchMode] = useState<KafkaSearchMode>(() => {
@@ -1181,17 +1177,11 @@ export function KafkaWorkspace({
                   decode={{
                     format: decodeFormat,
                     onFormatChange: setDecodeFormat,
-                    onOpenThriftProfiles: () => setProfilesOpen(true),
-                    onOpenAvroProfiles: () => setAvroProfilesOpen(true),
-                    onOpenProtobufProfiles: () => setProtobufProfilesOpen(true),
+                    onOpenSettings: () => setDecodeSettingsOpen(true),
                     thrift: {
                       profiles,
                       selectedProfileId,
                       onSelectProfile: setSelectedProfileId,
-                      structs: profileStructs,
-                      selectedStructName,
-                      onSelectStruct: setSelectedStructName,
-                      loadingStructs: loadingProfileStructs,
                     },
                     avro: {
                       profiles: avroProfiles,
@@ -1263,25 +1253,27 @@ export function KafkaWorkspace({
           onSend={produceBatch}
         />
       )}
-      {profilesOpen && (
-        <KafkaThriftProfilesDialog
-          profiles={profiles}
-          onChange={setProfiles}
-          onClose={() => setProfilesOpen(false)}
-        />
-      )}
-      {avroProfilesOpen && (
-        <KafkaAvroProfilesDialog
-          profiles={avroProfiles}
-          onChange={setAvroProfiles}
-          onClose={() => setAvroProfilesOpen(false)}
-        />
-      )}
-      {protobufProfilesOpen && (
-        <KafkaProtobufProfilesDialog
-          profiles={protobufProfiles}
-          onChange={setProtobufProfiles}
-          onClose={() => setProtobufProfilesOpen(false)}
+      {decodeSettingsOpen && (
+        <KafkaDecodeSettingsModal
+          format={decodeFormat}
+          onFormatChange={setDecodeFormat}
+          thriftProfiles={profiles}
+          onThriftProfilesChange={setProfiles}
+          selectedThriftProfileId={selectedProfileId}
+          onSelectThriftProfile={setSelectedProfileId}
+          selectedStructName={selectedStructName}
+          onSelectStruct={setSelectedStructName}
+          loadingStructs={loadingProfileStructs}
+          structNames={profileStructs}
+          avroProfiles={avroProfiles}
+          onAvroProfilesChange={setAvroProfiles}
+          selectedAvroProfileId={selectedAvroProfileId}
+          onSelectAvroProfile={setSelectedAvroProfileId}
+          protobufProfiles={protobufProfiles}
+          onProtobufProfilesChange={setProtobufProfiles}
+          selectedProtobufProfileId={selectedProtobufProfileId}
+          onSelectProtobufProfile={setSelectedProtobufProfileId}
+          onClose={() => setDecodeSettingsOpen(false)}
         />
       )}
       {detailTopic && (

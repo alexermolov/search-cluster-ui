@@ -52,17 +52,11 @@ function makeTools(overrides: Partial<Props> = {}): Props {
     decode: {
       format: "thrift",
       onFormatChange: vi.fn(),
-      onOpenThriftProfiles: vi.fn(),
-      onOpenAvroProfiles: vi.fn(),
-      onOpenProtobufProfiles: vi.fn(),
+      onOpenSettings: vi.fn(),
       thrift: {
         profiles: [],
         selectedProfileId: "",
         onSelectProfile: vi.fn(),
-        structs: [],
-        selectedStructName: "",
-        onSelectStruct: vi.fn(),
-        loadingStructs: false,
       },
       avro: { profiles: [], selectedProfileId: "", onSelectProfile: vi.fn() },
       protobuf: {
