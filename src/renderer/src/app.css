@@ -3203,9 +3203,17 @@ textarea.input {
 
 .tools-btn {
     flex-shrink: 0;
-    padding: 14px 22px;
-    font-size: 2rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 7px;
+    font-size: 32px;
     line-height: 1;
+}
+
+.tools-btn-icon {
+    display: block;
+    flex-shrink: 0;
 }
 
 .picker-floating-actions {
