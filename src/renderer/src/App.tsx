@@ -6,6 +6,7 @@ import { MockServerWorkspace } from "./components/mockServer/MockServerWorkspace
 import { PostmanWorkspace } from "./components/postman/PostmanWorkspace";
 import { ProductNav } from "./components/ProductNav";
 import { RedisWorkspace } from "./components/redis/RedisWorkspace";
+import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
 import { ToastContainer } from "./components/ToastContainer";
 import { ToolsDialog } from "./components/ToolsDialog";
@@ -33,6 +34,7 @@ export function App() {
   const [view, setView] = useState<View>("picker");
   const [openProducts, setOpenProducts] = useState<ProductId[]>([]);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const appVersion = (import.meta.env.VITE_APP_VERSION as string) ?? "";
 
   useEffect(() => {
@@ -61,13 +63,23 @@ export function App() {
       <div className="app-shell-body">
         {view === "picker" && (
           <main className="product-picker">
-            <button
-              className="btn tools-floating-btn"
-              title="Tools (date & time formats)"
-              onClick={() => setToolsOpen(true)}
-            >
-              ⚙
-            </button>
+            <div className="picker-floating-actions">
+              <button
+                className="btn"
+                title="Tools (date & time formats)"
+                onClick={() => setToolsOpen(true)}
+              >
+                🧮
+              </button>
+              <button
+                className="btn"
+                title="Settings (JSON font sizes)"
+                aria-label="Application settings"
+                onClick={() => setSettingsOpen(true)}
+              >
+                ⚙
+              </button>
+            </div>
             <div className="product-picker-content">
               <div className="product-picker-brand">
                 <span className="logo">◈</span>
@@ -111,12 +123,21 @@ export function App() {
               </div>
             </div>
             <ToolsDialog open={toolsOpen} onClose={() => setToolsOpen(false)} />
+            <SettingsDialog
+              open={settingsOpen}
+              onClose={() => setSettingsOpen(false)}
+            />
           </main>
         )}
 
         {HOSTED_PRODUCTS.map((id) =>
           isOpen(id) ? (
-            <div key={id} className="workspace-host" hidden={view !== id}>
+            <div
+              key={id}
+              className="workspace-host"
+              data-product={id}
+              hidden={view !== id}
+            >
               {id === "search" && (
                 <div className="app">
                   <Sidebar onBack={showPicker} />

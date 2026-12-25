@@ -319,6 +319,27 @@ body {
     display: none;
 }
 
+/* Per-product JSON viewer font size (set from Settings, see appSettings.ts). */
+.workspace-host[data-product="search"] {
+    --json-font-size: var(--json-font-size-search, 12px);
+}
+
+.workspace-host[data-product="kafka"] {
+    --json-font-size: var(--json-font-size-kafka, 12px);
+}
+
+.workspace-host[data-product="redis"] {
+    --json-font-size: var(--json-font-size-redis, 12px);
+}
+
+.workspace-host[data-product="postman"] {
+    --json-font-size: var(--json-font-size-postman, 12px);
+}
+
+.workspace-host[data-product="mockserver"] {
+    --json-font-size: var(--json-font-size-mockserver, 12px);
+}
+
 .product-nav {
     display: flex;
     height: 44px;
@@ -1310,7 +1331,9 @@ body {
     overflow: auto;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    font: 12px/1.5 var(--mono);
+    font-family: var(--mono);
+    font-size: var(--json-font-size, 12px);
+    line-height: 1.5;
 }
 
 .kafka-json-view {
@@ -1562,7 +1585,9 @@ body {
 
 .kafka-history-value {
     margin: 0;
-    font: 12px/1.5 var(--mono);
+    font-family: var(--mono);
+    font-size: var(--json-font-size, 12px);
+    line-height: 1.5;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
@@ -1919,7 +1944,9 @@ body {
     color: var(--text);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    font: 12px/1.55 var(--mono);
+    font-family: var(--mono);
+    font-size: var(--json-font-size, 12px);
+    line-height: 1.55;
 }
 
 .redis-console {
@@ -2019,7 +2046,9 @@ body {
     overflow: auto;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    font: 12px/1.5 var(--mono);
+    font-family: var(--mono);
+    font-size: var(--json-font-size, 12px);
+    line-height: 1.5;
 }
 
 .redis-command-error {
@@ -2098,7 +2127,9 @@ body {
 .redis-value-editor {
     min-height: 260px;
     resize: vertical;
-    font: 12px/1.5 var(--mono);
+    font-family: var(--mono);
+    font-size: var(--json-font-size, 12px);
+    line-height: 1.5;
 }
 
 .redis-editor-hint {
@@ -2823,7 +2854,7 @@ textarea.input {
     border-radius: 6px;
     background: var(--bg-input);
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--json-font-size, 12px);
     line-height: 1.5;
     overflow: auto;
     white-space: pre;
@@ -2883,6 +2914,7 @@ textarea.input {
 
 .json-collapsible {
     font-family: inherit;
+    font-size: var(--json-font-size, 12px);
 }
 
 .json-toggle,
@@ -3016,11 +3048,16 @@ textarea.input {
     line-height: 1;
 }
 
-.tools-floating-btn {
+.picker-floating-actions {
     position: fixed;
     top: 60px;
     right: 16px;
     z-index: 10;
+    display: flex;
+    gap: 8px;
+}
+
+.picker-floating-actions .btn {
     padding: 7px 11px;
     line-height: 1;
 }
@@ -3111,6 +3148,88 @@ textarea.input {
     flex-shrink: 0;
     padding: 6px 10px;
     line-height: 1;
+}
+
+/* ---------- App settings dialog ---------- */
+
+.app-settings-modal {
+    width: 640px;
+}
+
+.app-settings-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.app-settings-header h2 {
+    margin: 0;
+}
+
+.app-settings-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.app-settings-section-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-dim);
+}
+
+.app-settings-hint {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-dim);
+}
+
+.app-settings-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 6px;
+}
+
+.app-settings-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.app-settings-row-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 180px;
+    flex-shrink: 0;
+    font-size: 13px;
+}
+
+.app-settings-row-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    font-size: 13px;
+    flex-shrink: 0;
+}
+
+.app-settings-slider {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--accent);
+}
+
+.app-settings-value {
+    width: 44px;
+    flex-shrink: 0;
+    text-align: right;
+    font-size: 12px;
 }
 
 /* ---------- Help dialog ---------- */
@@ -5607,7 +5726,7 @@ button.dropdown-item {
     background: var(--bg-input);
     color: var(--text);
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--json-font-size, 12px);
     line-height: 1.55;
     white-space: pre-wrap;
     word-break: break-word;
@@ -5619,6 +5738,7 @@ button.dropdown-item {
     border-radius: var(--radius);
     background: var(--bg-input);
     padding: 10px 12px;
+    font-size: var(--json-font-size, 12px);
     /* Long unbroken strings (e.g. a huge JSON string body) must wrap instead
        of expanding the panel past the viewport. */
     overflow-wrap: anywhere;
@@ -5990,6 +6110,7 @@ button.dropdown-item {
     white-space: pre-wrap;
     word-break: break-word;
     font-family: var(--mono);
+    font-size: var(--json-font-size, 12px);
 }
 
 .postman-ws-send {
@@ -6519,7 +6640,7 @@ button.dropdown-item {
     border-radius: var(--radius, 6px);
     background: var(--bg-panel);
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: var(--json-font-size, 12px);
     white-space: pre-wrap;
     word-break: break-word;
 }
@@ -6946,7 +7067,7 @@ button.dropdown-item {
     min-height: 200px;
     resize: vertical;
     padding: 10px 12px;
-    font-size: 12px;
+    font-size: var(--json-font-size, 12px);
     line-height: 1.5;
 }
 
@@ -7318,7 +7439,7 @@ button.dropdown-item {
     border-radius: var(--radius, 6px);
     background: var(--bg-panel);
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: var(--json-font-size, 12px);
     white-space: pre-wrap;
     word-break: break-word;
 }
