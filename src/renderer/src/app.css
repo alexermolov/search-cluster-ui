@@ -3049,7 +3049,8 @@ textarea.input {
 
 .tools-btn {
     flex-shrink: 0;
-    padding: 7px 11px;
+    padding: 14px 22px;
+    font-size: 2rem;
     line-height: 1;
 }
 
@@ -3059,11 +3060,12 @@ textarea.input {
     right: 16px;
     z-index: 10;
     display: flex;
-    gap: 8px;
+    gap: 16px;
 }
 
 .picker-floating-actions .btn {
-    padding: 7px 11px;
+    padding: 14px 22px;
+    font-size: 2rem;
     line-height: 1;
 }
 
