@@ -923,7 +923,7 @@ body {
 .kafka-message-tools {
     display: flex;
     flex-direction: column;
-    gap: 0;
+    gap: 6px;
 }
 
 .kafka-tool-group {
@@ -931,16 +931,14 @@ body {
     align-items: center;
     gap: 12px;
     min-width: 0;
-}
-
-.kafka-tool-group:not(:first-child) {
-    border-top: 1px solid var(--border-soft);
-    padding-top: 9px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--accent) 8%, var(--bg-elevated));
 }
 
 .kafka-tool-label {
     flex: 0 0 100px;
-    color: var(--text-dim);
+    color: color-mix(in srgb, var(--accent) 65%, var(--text));
     font-size: 12px;
     font-weight: 600;
 }
