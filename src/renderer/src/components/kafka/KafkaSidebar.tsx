@@ -1,4 +1,5 @@
 import type { StoredKafkaConnection } from "../../../../shared/types";
+import { ToolsButton } from "../ToolsButton";
 
 type KafkaSidebarProps = {
   connections: StoredKafkaConnection[];
@@ -58,13 +59,7 @@ export function KafkaSidebar({
         <button className="btn btn-block" onClick={onClose}>
           ← Product selection
         </button>
-        <button
-          className="btn tools-btn"
-          title="Tools (date & time formats)"
-          onClick={onOpenTools}
-        >
-          ⚙
-        </button>
+        <ToolsButton onClick={onOpenTools} />
       </div>
       <div className="sidebar-label">Kafka connections</div>
       <div className="conn-list">

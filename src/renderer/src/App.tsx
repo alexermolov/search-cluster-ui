@@ -9,6 +9,7 @@ import { RedisWorkspace } from "./components/redis/RedisWorkspace";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
 import { ToastContainer } from "./components/ToastContainer";
+import { ToolsButton } from "./components/ToolsButton";
 import { ToolsDialog } from "./components/ToolsDialog";
 import { Workspace } from "./components/elasticsearch/Workspace";
 import { PRODUCTS, type ProductId } from "./products";
@@ -64,13 +65,7 @@ export function App() {
         {view === "picker" && (
           <main className="product-picker">
             <div className="picker-floating-actions">
-              <button
-                className="btn"
-                title="Tools (date & time formats)"
-                onClick={() => setToolsOpen(true)}
-              >
-                🧮
-              </button>
+              <ToolsButton onClick={() => setToolsOpen(true)} className="btn" />
               <button
                 className="btn"
                 title="Settings (JSON font sizes)"

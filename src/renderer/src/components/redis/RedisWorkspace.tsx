@@ -12,6 +12,7 @@ import { addToast } from "../../toasts";
 import { readLastActiveId, writeLastActiveId } from "../../lastActiveId";
 import { shareConnection, decodeFromBase64 } from "../../share";
 import { ImportDialog } from "../ImportDialog";
+import { ToolsButton } from "../ToolsButton";
 import { ToolsDialog } from "../ToolsDialog";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { connectionAddress } from "./utils";
@@ -390,13 +391,7 @@ export function RedisWorkspace({
           <button className="btn btn-block" onClick={onClose}>
             ← Product selection
           </button>
-          <button
-            className="btn tools-btn"
-            title="Tools (date & time formats)"
-            onClick={() => setToolsOpen(true)}
-          >
-            ⚙
-          </button>
+          <ToolsButton onClick={() => setToolsOpen(true)} />
         </div>
         <div className="sidebar-label">Redis connections</div>
         <div className="conn-list">
