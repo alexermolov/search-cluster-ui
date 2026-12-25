@@ -921,39 +921,35 @@ body {
 }
 
 .kafka-message-tools {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
+}
+
+.kafka-tool-group--load,
+.kafka-tool-group--search {
+    grid-column: 1 / -1;
 }
 
 .kafka-tool-group {
     --group-accent: var(--accent);
-    position: relative;
     display: flex;
     align-items: center;
     gap: 14px;
     min-width: 0;
-    padding: 8px 12px 8px 14px;
+    padding: 8px 12px;
     border: 1px solid var(--border-soft);
+    border-left: 3px solid var(--group-accent);
     border-radius: 8px;
     background: color-mix(in srgb, var(--bg-panel) 82%, var(--bg-elevated));
-    overflow: hidden;
     transition:
         border-color 0.15s ease,
         background 0.15s ease;
 }
 
-.kafka-tool-group::before {
-    content: "";
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: 3px;
-    background: var(--group-accent);
-    opacity: 0.9;
-}
-
 .kafka-tool-group:hover {
     border-color: color-mix(in srgb, var(--group-accent) 45%, var(--border));
+    border-left-color: var(--group-accent);
 }
 
 .kafka-tool-group--load {
@@ -996,6 +992,16 @@ body {
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--group-accent) 22%, transparent);
 }
 
+.kafka-tool-group--topic .kafka-tool-label,
+.kafka-tool-group--decode .kafka-tool-label {
+    flex: 0 0 auto;
+}
+
+.kafka-tool-group--topic .kafka-tool-controls,
+.kafka-tool-group--decode .kafka-tool-controls {
+    flex-wrap: wrap;
+}
+
 .kafka-tool-controls {
     display: flex;
     align-items: center;
@@ -1019,7 +1025,6 @@ body {
     flex: 0 0 72px;
     width: 72px;
     min-width: 72px;
-    margin-left: auto;
 }
 
 .kafka-live-toggle {
@@ -1091,19 +1096,76 @@ body {
 }
 
 .kafka-search-mode {
-    width: 200px;
+    width: 96px;
     min-width: 80px;
-    max-width: 200px;
+    max-width: 96px;
+}
+
+.kafka-date-range {
+    position: relative;
+    flex: 0 0 auto;
+}
+
+.kafka-date-toggle {
+    height: 30px;
+    padding: 4px 8px;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.kafka-date-toggle.active {
+    border-color: var(--green);
+}
+
+.kafka-date-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 260px;
+    max-width: calc(100vw - 48px);
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-panel);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+
+.kafka-date-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--text-dim);
+}
+
+.kafka-date-field > .kafka-search-date {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    height: 30px;
+    font-size: 12px;
+}
+
+.kafka-date-popover-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.kafka-date-popover-actions > .btn {
+    height: 30px;
+    padding: 4px 10px;
+    font-size: 12px;
 }
 
 .kafka-search-date {
     flex: 0 0 190px;
     width: 190px;
     min-width: 190px;
-}
-
-.kafka-search-history {
-    margin-left: auto;
 }
 
 .kafka-search-history.kafka-tool-action {
@@ -1733,6 +1795,15 @@ body {
 @media (max-width: 850px) {
     .kafka-content {
         grid-template-columns: 190px minmax(0, 1fr);
+    }
+
+    .kafka-message-tools {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .kafka-tool-group--load,
+    .kafka-tool-group--search {
+        grid-column: auto;
     }
 
     .kafka-tool-group {

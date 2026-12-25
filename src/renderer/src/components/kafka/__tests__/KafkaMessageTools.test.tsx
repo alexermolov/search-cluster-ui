@@ -141,6 +141,7 @@ describe("KafkaMessageTools", () => {
   it("reports search date range edits", () => {
     const props = makeTools();
     render(<KafkaMessageTools {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: /Date range/ }));
     fireEvent.change(screen.getByLabelText("Search history from time"), {
       target: { value: "2026-01-01T10:00" },
     });
@@ -157,6 +158,25 @@ describe("KafkaMessageTools", () => {
       "type",
       "datetime-local",
     );
+  });
+
+  it("keeps the date range inputs out of the toolbar until opened", () => {
+    render(<KafkaMessageTools {...makeTools()} />);
+    expect(screen.queryByLabelText("Search history from time")).toBeNull();
+  });
+
+  it("clears an active date range from the popover", () => {
+    const props = makeTools({
+      search: {
+        ...makeTools().search,
+        startDate: "2026-01-01T10:00",
+      },
+    });
+    render(<KafkaMessageTools {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: /Date range/ }));
+    fireEvent.click(screen.getByText("Clear"));
+    expect(props.search.onStartDateChange).toHaveBeenCalledWith("");
+    expect(props.search.onEndDateChange).toHaveBeenCalledWith("");
   });
 
   it("blocks search when the date range is invalid", () => {

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type {
   AvroProfile,
   ProtobufProfile,
@@ -106,6 +107,8 @@ export function KafkaMessageTools({
   decode,
 }: KafkaMessageToolsProps) {
   const { thrift, avro, protobuf } = decode;
+  const [dateRangeOpen, setDateRangeOpen] = useState(false);
+  const dateRangeActive = Boolean(search.startDate || search.endDate);
   return (
     <div className="kafka-message-tools">
       <div className="kafka-tool-group kafka-tool-group--load">
@@ -264,26 +267,72 @@ export function KafkaMessageTools({
               onClick={search.onOpenCelEditor}
             />
           )}
-          <input
-            type="datetime-local"
-            step={1}
-            className="input kafka-search-date"
-            aria-label="Search history from time"
-            title="Start date and time for history search (optional)"
-            value={search.startDate}
-            disabled={!selectedTopic}
-            onChange={(event) => search.onStartDateChange(event.target.value)}
-          />
-          <input
-            type="datetime-local"
-            step={1}
-            className="input kafka-search-date"
-            aria-label="Search history to time"
-            title="End date and time for history search (optional)"
-            value={search.endDate}
-            disabled={!selectedTopic}
-            onChange={(event) => search.onEndDateChange(event.target.value)}
-          />
+          <div className="kafka-date-range">
+            <button
+              type="button"
+              className={`btn kafka-date-toggle${dateRangeActive ? " active" : ""}`}
+              aria-expanded={dateRangeOpen}
+              disabled={!selectedTopic}
+              title="Limit history search to a time range"
+              onClick={() => setDateRangeOpen((open) => !open)}
+            >
+              Date range{dateRangeActive ? " •" : ""}
+            </button>
+            {dateRangeOpen && (
+              <div
+                className="kafka-date-popover"
+                role="dialog"
+                aria-label="History search date range"
+              >
+                <label className="kafka-date-field">
+                  <span>From</span>
+                  <input
+                    type="datetime-local"
+                    step={1}
+                    className="input kafka-search-date"
+                    aria-label="Search history from time"
+                    value={search.startDate}
+                    onChange={(event) =>
+                      search.onStartDateChange(event.target.value)
+                    }
+                  />
+                </label>
+                <label className="kafka-date-field">
+                  <span>To</span>
+                  <input
+                    type="datetime-local"
+                    step={1}
+                    className="input kafka-search-date"
+                    aria-label="Search history to time"
+                    value={search.endDate}
+                    onChange={(event) =>
+                      search.onEndDateChange(event.target.value)
+                    }
+                  />
+                </label>
+                <div className="kafka-date-popover-actions">
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={!dateRangeActive}
+                    onClick={() => {
+                      search.onStartDateChange("");
+                      search.onEndDateChange("");
+                    }}
+                  >
+                    Clear
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => setDateRangeOpen(false)}
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
           <button
             className="btn kafka-search-history kafka-tool-action"
             onClick={search.onSearch}
