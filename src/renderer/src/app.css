@@ -933,12 +933,15 @@ body {
     min-width: 0;
     padding: 7px 10px;
     border-radius: 6px;
-    background: color-mix(in srgb, var(--accent) 8%, var(--bg-elevated));
+}
+
+.kafka-tool-group:nth-child(even) {
+    background: color-mix(in srgb, var(--bg-elevated) 55%, transparent);
 }
 
 .kafka-tool-label {
     flex: 0 0 100px;
-    color: color-mix(in srgb, var(--accent) 65%, var(--text));
+    color: var(--text-dim);
     font-size: 12px;
     font-weight: 600;
 }
