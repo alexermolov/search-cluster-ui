@@ -1,10 +1,10 @@
-import { ipcMain } from 'electron'
-import { clipboard, dialog } from 'electron'
+import { ipcMain, clipboard, dialog, app, shell } from 'electron'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import {
   type AllocationExplainInput,
   IPC,
+  type AppCheckUpdateResult,
   type BulkInput,
   type ExplainInput,
   type KafkaBatchProduceInput,
@@ -211,6 +211,19 @@ class AbortRegistry {
       this.controllers.delete(requestId)
     }
   }
+}
+
+function isVersionGreater(current: string, latest: string): boolean {
+  const normalize = (v: string) => v.replace(/^v/, '').split('.').map(Number)
+  const cur = normalize(current)
+  const lat = normalize(latest)
+  for (let i = 0; i < Math.max(cur.length, lat.length); i++) {
+    const a = cur[i] || 0
+    const b = lat[i] || 0
+    if (b > a) return true
+    if (b < a) return false
+  }
+  return false
 }
 
 /** Registers every IPC channel. Called once after app.whenReady(). */
@@ -1056,6 +1069,47 @@ export function registerIpcHandlers(
     sendWebSocket(id, data),
   )
   ipcMain.handle(IPC.WebSocketClose, (_e, id: string) => closeWebSocket(id))
+
+  ipcMain.handle(
+    IPC.AppCheckUpdate,
+    async (): Promise<AppCheckUpdateResult | null> => {
+      const currentVersion = app.getVersion()
+      try {
+        const res = await fetch(
+          'https://api.github.com/repos/alexermolov/search-cluster-ui/releases/latest',
+        )
+        if (!res.ok) return null
+        const data = (await res.json()) as {
+          tag_name: string
+          html_url: string
+          body?: string | null
+        }
+        const latestVersion = data.tag_name
+        if (isVersionGreater(currentVersion, latestVersion)) {
+          return {
+            updateAvailable: true,
+            currentVersion,
+            latestVersion,
+            releaseUrl: data.html_url,
+            releaseNotes: data.body ?? null,
+          }
+        }
+        return {
+          updateAvailable: false,
+          currentVersion,
+          latestVersion,
+          releaseUrl: data.html_url,
+          releaseNotes: data.body ?? null,
+        }
+      } catch {
+        return null
+      }
+    },
+  )
+
+  ipcMain.handle(IPC.AppOpenExternal, async (_e, url: string) => {
+    await shell.openExternal(url)
+  })
 
   return { kafkaCache, mockServer }
 }

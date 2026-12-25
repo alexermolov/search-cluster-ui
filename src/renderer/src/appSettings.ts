@@ -6,6 +6,7 @@ export const MIN_JSON_FONT_SIZE = 8;
 export const MAX_JSON_FONT_SIZE = 32;
 
 const STORAGE_KEY = "ui.jsonFontSizes";
+const CHECK_UPDATES_KEY = "ui.checkUpdatesOnStartup";
 
 export type JsonFontSizes = Record<ProductId, number>;
 
@@ -65,11 +66,23 @@ function persist(sizes: JsonFontSizes): void {
   }
 }
 
+function readCheckUpdates(): boolean {
+  try {
+    const raw = localStorage.getItem(CHECK_UPDATES_KEY);
+    if (raw === null) return true;
+    return raw === "true";
+  } catch {
+    return true;
+  }
+}
+
 interface AppSettingsStore {
   /** JSON viewer font size in px, independently per product. */
   jsonFontSizes: JsonFontSizes;
   setJsonFontSize(product: ProductId, size: number): void;
   resetJsonFontSizes(): void;
+  checkForUpdatesOnStartup: boolean;
+  setCheckForUpdatesOnStartup(value: boolean): void;
 }
 
 export const useAppSettings = create<AppSettingsStore>((set, get) => {
@@ -77,6 +90,7 @@ export const useAppSettings = create<AppSettingsStore>((set, get) => {
   applyJsonFontSizeVariables(initial);
   return {
     jsonFontSizes: initial,
+    checkForUpdatesOnStartup: readCheckUpdates(),
 
     setJsonFontSize: (product, size) => {
       const next = {
@@ -94,6 +108,15 @@ export const useAppSettings = create<AppSettingsStore>((set, get) => {
       applyJsonFontSizeVariables(next);
       try {
         localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Ignore storage errors.
+      }
+    },
+
+    setCheckForUpdatesOnStartup: (value) => {
+      set({ checkForUpdatesOnStartup: value });
+      try {
+        localStorage.setItem(CHECK_UPDATES_KEY, String(value));
       } catch {
         // Ignore storage errors.
       }

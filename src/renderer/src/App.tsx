@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import { api } from "./api";
 import { CommandPalette } from "./components/CommandPalette";
+import { ConfirmDialog } from "./components/ConfirmDialog";
 import { ConnectionForm } from "./components/ConnectionForm";
 import { KafkaWorkspace } from "./components/kafka/KafkaWorkspace";
 import { MockServerWorkspace } from "./components/mockServer/MockServerWorkspace";
@@ -14,6 +16,8 @@ import { ToolsDialog } from "./components/ToolsDialog";
 import { Workspace } from "./components/elasticsearch/Workspace";
 import { PRODUCTS, type ProductId } from "./products";
 import { useApp } from "./store";
+import { useAppSettings } from "./appSettings";
+import type { AppCheckUpdateResult } from "../../shared/ipc";
 
 type View = "picker" | ProductId;
 
@@ -36,11 +40,27 @@ export function App() {
   const [openProducts, setOpenProducts] = useState<ProductId[]>([]);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [updateDialog, setUpdateDialog] = useState<AppCheckUpdateResult | null>(
+    null,
+  );
   const appVersion = (import.meta.env.VITE_APP_VERSION as string) ?? "";
 
   useEffect(() => {
     void init();
   }, [init]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const shouldCheck = useAppSettings.getState().checkForUpdatesOnStartup;
+      if (!shouldCheck) return;
+      void api.appCheckUpdate().then((result) => {
+        if (result?.updateAvailable) {
+          setUpdateDialog(result);
+        }
+      });
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, []);
 
   const showPicker = useCallback(() => setView("picker"), []);
 
@@ -68,7 +88,7 @@ export function App() {
               <ToolsButton onClick={() => setToolsOpen(true)} className="btn" />
               <button
                 className="btn"
-                title="Settings (JSON font sizes)"
+                title="Settings"
                 aria-label="Application settings"
                 onClick={() => setSettingsOpen(true)}
               >
@@ -121,6 +141,7 @@ export function App() {
             <SettingsDialog
               open={settingsOpen}
               onClose={() => setSettingsOpen(false)}
+              appVersion={appVersion}
             />
           </main>
         )}
@@ -172,6 +193,28 @@ export function App() {
         )}
       </div>
       <ToastContainer />
+      {updateDialog && (
+        <ConfirmDialog
+          title="Update available"
+          message={
+            <div>
+              <p>
+                A new version <strong>v{updateDialog.latestVersion}</strong> is
+                available.
+              </p>
+              <p className="muted">
+                Current version: v{updateDialog.currentVersion}
+              </p>
+            </div>
+          }
+          confirmLabel="Open download page"
+          onConfirm={() => {
+            void api.openExternal(updateDialog.releaseUrl!);
+            setUpdateDialog(null);
+          }}
+          onCancel={() => setUpdateDialog(null)}
+        />
+      )}
     </div>
   );
 }

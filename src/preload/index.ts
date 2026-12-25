@@ -237,6 +237,8 @@ const api: ElectronApi = {
     ipcRenderer.on(IPC.WebSocketEvent, listener)
     return () => ipcRenderer.removeListener(IPC.WebSocketEvent, listener)
   },
+  appCheckUpdate: () => ipcRenderer.invoke(IPC.AppCheckUpdate),
+  openExternal: (url) => ipcRenderer.invoke(IPC.AppOpenExternal, url),
 }
 
 contextBridge.exposeInMainWorld('api', api)

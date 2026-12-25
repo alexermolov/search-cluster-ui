@@ -11,7 +11,7 @@ beforeEach(() => {
 
 describe("SettingsDialog", () => {
   it("renders a font size row for every product", () => {
-    render(<SettingsDialog open onClose={vi.fn()} />);
+    render(<SettingsDialog open onClose={vi.fn()} appVersion="1.0.0" />);
     expect(screen.getByText("Settings")).toBeInTheDocument();
     for (const product of PRODUCTS) {
       expect(
@@ -21,7 +21,7 @@ describe("SettingsDialog", () => {
   });
 
   it("updates a product's font size when its slider changes", () => {
-    render(<SettingsDialog open onClose={vi.fn()} />);
+    render(<SettingsDialog open onClose={vi.fn()} appVersion="1.0.0" />);
     fireEvent.change(screen.getByLabelText("JSON font size for Kafka"), {
       target: { value: "18" },
     });
@@ -33,21 +33,21 @@ describe("SettingsDialog", () => {
 
   it("resets all sizes to defaults", () => {
     useAppSettings.getState().setJsonFontSize("redis", 24);
-    render(<SettingsDialog open onClose={vi.fn()} />);
+    render(<SettingsDialog open onClose={vi.fn()} appVersion="1.0.0" />);
     fireEvent.click(screen.getByText("Reset all to defaults"));
     expect(useAppSettings.getState().jsonFontSizes.redis).toBe(12);
   });
 
   it("closes on Escape", () => {
     const onClose = vi.fn();
-    render(<SettingsDialog open onClose={onClose} />);
+    render(<SettingsDialog open onClose={onClose} appVersion="1.0.0" />);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalled();
   });
 
   it("renders nothing while closed", () => {
     const { container } = render(
-      <SettingsDialog open={false} onClose={vi.fn()} />,
+      <SettingsDialog open={false} onClose={vi.fn()} appVersion="1.0.0" />,
     );
     expect(container).toBeEmptyDOMElement();
   });

@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, shell } from 'electron'
 import { registerIpcHandlers } from './ipc'
 import { BookmarkStore } from './store/bookmarks'
 import { ConnectionStore } from './store/connections'
@@ -33,8 +33,13 @@ function createMainWindow(): BrowserWindow {
 
   win.once('ready-to-show', () => win.show())
 
-  // The app opens no external windows; everything renders in-app.
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  // External links are opened in the system browser.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('http:') || url.startsWith('https:')) {
+      void shell.openExternal(url)
+    }
+    return { action: 'deny' }
+  })
 
   if (DEV_RENDERER_URL) {
     void win.loadURL(DEV_RENDERER_URL)

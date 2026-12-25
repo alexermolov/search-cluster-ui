@@ -7792,3 +7792,53 @@ button.dropdown-item {
         grid-template-columns: 1fr;
     }
 }
+
+/* ---------- Settings tabs & update checker ---------- */
+
+.app-settings-tabs {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+}
+
+.app-settings-tab {
+    background: transparent;
+    border: none;
+    color: var(--text-dim);
+    font-size: 13px;
+    cursor: pointer;
+    padding: 4px 12px;
+    border-radius: 4px;
+}
+
+.app-settings-tab:hover {
+    color: var(--text);
+    background: var(--bg-panel);
+}
+
+.app-settings-tab.active {
+    color: var(--text);
+    background: var(--bg-elevated);
+    font-weight: 600;
+}
+
+.app-settings-checkbox-row input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+.app-settings-check-result {
+    display: flex;
+    justify-content: flex-end;
+    font-size: 12px;
+    margin-top: 4px;
+}
+
+.app-settings-check-result .badge {
+    font-size: 11px;
+    padding: 2px 8px;
+}

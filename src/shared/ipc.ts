@@ -183,6 +183,8 @@ export const IPC = {
   WebSocketSend: 'websocket:send',
   WebSocketClose: 'websocket:close',
   WebSocketEvent: 'websocket:event',
+  AppCheckUpdate: 'app:check-update',
+  AppOpenExternal: 'app:open-external',
 } as const
 
 /** Payload shape for creating or updating a connection. */
@@ -356,12 +358,19 @@ export type WebSocketEvent =
   | { id: string; type: 'error'; message: string }
 
 export interface WebSocketConnectInput {
-  /** Caller-generated id used to route streaming events back to the dialog. */
   id: string
   url: string
   /** Enabled header pairs; blank keys are ignored by the main process. */
   headers: HttpKeyValue[]
   verifyTls: boolean
+}
+
+export interface AppCheckUpdateResult {
+  updateAvailable: boolean
+  currentVersion: string
+  latestVersion: string | null
+  releaseUrl: string | null
+  releaseNotes: string | null
 }
 
 export interface ElectronApi {
@@ -639,8 +648,11 @@ export interface ElectronApi {
     id: string,
     handler: (event: WebSocketEvent) => void,
   ): () => void
+  appCheckUpdate(): Promise<AppCheckUpdateResult | null>
+  openExternal(url: string): Promise<void>
 }
 
+/** Extend the global Window interface so TypeScript knows about window.api. */
 declare global {
   interface Window {
     api: ElectronApi
