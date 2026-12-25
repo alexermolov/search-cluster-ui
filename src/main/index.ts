@@ -19,6 +19,9 @@ function createMainWindow(): BrowserWindow {
     minWidth: 960,
     minHeight: 620,
     backgroundColor: '#14161a',
+    // dist/renderer/icon.png — also covers the unpackaged dev / package:win run,
+    // where the exe itself does not carry the icon resource yet.
+    icon: path.join(__dirname, '..', 'renderer', 'icon.png'),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'index.js'),

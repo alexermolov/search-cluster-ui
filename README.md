@@ -89,6 +89,7 @@ npm run typecheck  # строгая проверка типов: main/preload и
 npm run build      # прод-сборка в dist/ (esbuild + vite build)
 npm run dist:win   # Windows NSIS installer -> release/installer/
 npm run package:win # portable Windows app -> release/win/
+npm run icons      # пересобрать иконки из build/icon.svg -> build/icon.{png,ico}, src/renderer/public/icon.png
 npm start          # запуск собранного приложения
 ```
 

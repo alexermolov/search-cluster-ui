@@ -15,6 +15,7 @@
     "dev": "node scripts/build.mjs && node scripts/dev.mjs",
     "build": "node scripts/build.mjs",
     "package:win": "node scripts/package-win.mjs",
+    "icons": "node scripts/generate-icons.mjs",
     "dist:win": "npm run build && electron-builder --win",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.renderer.json",
     "test": "vitest run",
@@ -43,6 +44,7 @@
     "zustand": "^4.5.5"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.14",
