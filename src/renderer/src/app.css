@@ -519,6 +519,22 @@ body {
     color: var(--text-dim);
 }
 
+.sidebar-label-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.sidebar-label-row .spacer {
+    flex: 1;
+}
+
+.sidebar-label-row .icon-btn {
+    padding: 0 4px;
+    font-size: 12px;
+    line-height: 1;
+}
+
 .conn-list {
     flex: 1;
     overflow-y: auto;

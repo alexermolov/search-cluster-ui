@@ -23,6 +23,8 @@ export interface PostmanSidebarProps {
   onSelectRequest: (collectionId: string, requestId: string) => void;
   onToggleCollection: (collectionId: string) => void;
   onToggleFolder: (folderId: string) => void;
+  onCollapseAllCollections: () => void;
+  onExpandAllCollections: () => void;
   onAddRequest: (collectionId: string, parentId: string | null) => void;
   onAddFolder: (collectionId: string, parentId: string | null) => void;
   onRenameCollection: (collectionId: string) => void;
@@ -149,6 +151,8 @@ export function PostmanSidebar({
   onSelectRequest,
   onToggleCollection,
   onToggleFolder,
+  onCollapseAllCollections,
+  onExpandAllCollections,
   onAddRequest,
   onAddFolder,
   onRenameCollection,
@@ -235,7 +239,28 @@ export function PostmanSidebar({
         onImportCollectionsJson={onImportCollectionsJson}
       />
 
-      <div className="sidebar-label">Collections</div>
+      <div className="sidebar-label sidebar-label-row">
+        <span>Collections</span>
+        <span className="spacer" />
+        <button
+          type="button"
+          className="icon-btn"
+          title="Collapse all collections"
+          aria-label="Collapse all collections"
+          onClick={onCollapseAllCollections}
+        >
+          ⇲
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          title="Expand all collections"
+          aria-label="Expand all collections"
+          onClick={onExpandAllCollections}
+        >
+          ⇱
+        </button>
+      </div>
       <div className="conn-list postman-collections">
         {loading ? (
           <div className="conn-empty">Loading…</div>

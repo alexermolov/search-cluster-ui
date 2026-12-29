@@ -651,6 +651,19 @@ export function PostmanWorkspace({
     });
   }
 
+  function collapseAllCollections(): void {
+    setCollapsedCollections(new Set(collections.map((c) => c.id)));
+  }
+
+  function expandAllCollections(): void {
+    setCollapsedCollections(new Set());
+    setExpanded((previous) => {
+      const next = new Set(previous);
+      for (const id of allFolderIds(collections)) next.add(id);
+      return next;
+    });
+  }
+
   /**************************************************************************
    * Editing
    **************************************************************************/
@@ -1393,6 +1406,8 @@ export function PostmanWorkspace({
           onSelectRequest={selectRequest}
           onToggleCollection={toggleCollection}
           onToggleFolder={toggleFolder}
+          onCollapseAllCollections={collapseAllCollections}
+          onExpandAllCollections={expandAllCollections}
           onAddRequest={addRequest}
           onAddFolder={addFolder}
           onRenameCollection={promptRenameCollection}
