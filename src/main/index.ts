@@ -1,6 +1,7 @@
 import path from 'node:path'
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, Menu, shell } from 'electron'
 import { registerIpcHandlers } from './ipc'
+import { titleBarOverlay } from './windowChrome'
 import { BookmarkStore } from './store/bookmarks'
 import { ConnectionStore } from './store/connections'
 import { KafkaConnectionStore } from './store/kafka-connections'
@@ -19,6 +20,11 @@ function createMainWindow(): BrowserWindow {
     minWidth: 960,
     minHeight: 620,
     backgroundColor: '#14161a',
+    // Custom compact header: the native title bar is replaced by the
+    // ProductNav row, while the window controls stay native via the overlay.
+    titleBarStyle: 'hidden',
+    titleBarOverlay: titleBarOverlay(),
+    autoHideMenuBar: true,
     // dist/renderer/icon.png — also covers the unpackaged dev / package:win run,
     // where the exe itself does not carry the icon resource yet.
     icon: path.join(__dirname, '..', 'renderer', 'icon.png'),
@@ -51,6 +57,9 @@ function createMainWindow(): BrowserWindow {
 }
 
 app.whenReady().then(() => {
+  // No application menu bar: the compact header is the top of the window.
+  Menu.setApplicationMenu(null)
+
   const { kafkaCache, mockServer } = registerIpcHandlers(
     new ConnectionStore(),
     new KafkaConnectionStore(),

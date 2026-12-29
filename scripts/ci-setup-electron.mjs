@@ -32,8 +32,8 @@ if (!CI_API_V4_URL || !CI_PROJECT_ID || !CI_JOB_TOKEN) {
 }
 
 // ── 1. Версия electron: точная — из lockfile, fallback — package.json ────────
-// ВАЖНО: в package.json диапазон (^33.4.0), а вендорятся в Package Registry
-// артефакты конкретной версии из lockfile (33.4.11) — берём её оттуда.
+// ВАЖНО: в package.json диапазон (^45.8.2), а вендорятся в Package Registry
+// артефакты конкретной версии из lockfile (например, 45.8.2) — берём её оттуда.
 const pkgPath = path.join(root, 'package.json')
 const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
 let version

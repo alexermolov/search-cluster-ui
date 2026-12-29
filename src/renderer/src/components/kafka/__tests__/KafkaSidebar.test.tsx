@@ -36,7 +36,6 @@ function renderSidebar(
     onToggleTheme: vi.fn(),
     onOpenPalette: vi.fn(),
     onClose: vi.fn(),
-    onOpenTools: vi.fn(),
     onSelectConnection: vi.fn(),
     onShareConnection: vi.fn(),
     onEditConnection: vi.fn(),
@@ -83,15 +82,13 @@ describe("KafkaSidebar", () => {
     );
   });
 
-  it("wires add, import, tools and the theme toggle", () => {
+  it("wires add, import and the theme toggle", () => {
     const props = renderSidebar();
     fireEvent.click(screen.getByText("+ Add"));
     fireEvent.click(screen.getByText("Import"));
-    fireEvent.click(screen.getByTitle("Tools (date & time formats)"));
     fireEvent.click(screen.getByTitle("Switch to light theme"));
     expect(props.onAddConnection).toHaveBeenCalled();
     expect(props.onImport).toHaveBeenCalled();
-    expect(props.onOpenTools).toHaveBeenCalled();
     expect(props.onToggleTheme).toHaveBeenCalled();
   });
 });

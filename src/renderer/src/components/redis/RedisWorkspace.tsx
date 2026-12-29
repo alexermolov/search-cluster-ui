@@ -12,8 +12,6 @@ import { addToast } from "../../toasts";
 import { readLastActiveId, writeLastActiveId } from "../../lastActiveId";
 import { shareConnection, decodeFromBase64 } from "../../share";
 import { ImportDialog } from "../ImportDialog";
-import { ToolsButton } from "../ToolsButton";
-import { ToolsDialog } from "../ToolsDialog";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { connectionAddress } from "./utils";
 import type { RedisTab } from "./types";
@@ -47,7 +45,6 @@ export function RedisWorkspace({
   >(undefined);
   const [importOpen, setImportOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(false);
   const [selectedDb, setSelectedDb] = useState(0);
   const [ttlDialogOpen, setTtlDialogOpen] = useState(false);
   const [renameDialogOpen, setRenameDialogOpen] = useState(false);
@@ -391,7 +388,6 @@ export function RedisWorkspace({
           <button className="btn btn-block" onClick={onClose}>
             ← Product selection
           </button>
-          <ToolsButton onClick={() => setToolsOpen(true)} />
         </div>
         <div className="sidebar-label">Redis connections</div>
         <div className="conn-list">
@@ -665,7 +661,6 @@ export function RedisWorkspace({
           onCancel={() => setConfirmState(null)}
         />
       )}
-      <ToolsDialog open={toolsOpen} onClose={() => setToolsOpen(false)} />
     </div>
   );
 }

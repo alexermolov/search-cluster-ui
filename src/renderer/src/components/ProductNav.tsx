@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { PRODUCTS, type ProductId } from "../products";
+import { ToolsButton } from "./ToolsButton";
 
 interface ProductNavProps {
   /** Currently visible product, or null while the picker is shown. */
@@ -8,6 +9,8 @@ interface ProductNavProps {
   openProducts: readonly ProductId[];
   onSelect: (id: ProductId) => void;
   onHome: () => void;
+  onTools: () => void;
+  onSettings: () => void;
 }
 
 /**
@@ -20,6 +23,8 @@ export function ProductNav({
   openProducts,
   onSelect,
   onHome,
+  onTools,
+  onSettings,
 }: ProductNavProps) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -85,6 +90,33 @@ export function ProductNav({
           );
         })}
       </nav>
+      <div className="product-nav-actions">
+        <ToolsButton onClick={onTools} className="product-nav-action" />
+        <button
+          type="button"
+          className="product-nav-action"
+          title="Settings"
+          aria-label="Application settings"
+          onClick={onSettings}
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </button>
+      </div>
     </header>
   );
 }

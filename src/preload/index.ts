@@ -239,6 +239,8 @@ const api: ElectronApi = {
   },
   appCheckUpdate: () => ipcRenderer.invoke(IPC.AppCheckUpdate),
   openExternal: (url) => ipcRenderer.invoke(IPC.AppOpenExternal, url),
+  setTitleBarTheme: (theme) =>
+    ipcRenderer.invoke(IPC.AppSetTitleBarTheme, theme),
 }
 
 contextBridge.exposeInMainWorld('api', api)

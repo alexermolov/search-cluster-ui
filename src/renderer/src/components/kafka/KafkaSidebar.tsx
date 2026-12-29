@@ -1,5 +1,4 @@
 import type { StoredKafkaConnection } from "../../../../shared/types";
-import { ToolsButton } from "../ToolsButton";
 
 type KafkaSidebarProps = {
   connections: StoredKafkaConnection[];
@@ -8,7 +7,6 @@ type KafkaSidebarProps = {
   onToggleTheme: () => void;
   onOpenPalette: () => void;
   onClose: () => void;
-  onOpenTools: () => void;
   onSelectConnection: (id: string) => void;
   onShareConnection: (connection: StoredKafkaConnection) => void;
   onEditConnection: (connection: StoredKafkaConnection) => void;
@@ -25,7 +23,6 @@ export function KafkaSidebar({
   onToggleTheme,
   onOpenPalette,
   onClose,
-  onOpenTools,
   onSelectConnection,
   onShareConnection,
   onEditConnection,
@@ -59,7 +56,6 @@ export function KafkaSidebar({
         <button className="btn btn-block" onClick={onClose}>
           ← Product selection
         </button>
-        <ToolsButton onClick={onOpenTools} />
       </div>
       <div className="sidebar-label">Kafka connections</div>
       <div className="conn-list">

@@ -5,8 +5,6 @@ import { shareConnection, decodeFromBase64 } from "../share";
 import { addToast } from "../toasts";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ImportDialog } from "./ImportDialog";
-import { ToolsButton } from "./ToolsButton";
-import { ToolsDialog } from "./ToolsDialog";
 
 const FLAVOR_TAG = { elasticsearch: "ES", opensearch: "OS" } as const;
 
@@ -27,7 +25,6 @@ export function Sidebar({ onBack }: { onBack: () => void }) {
     null,
   );
   const [importOpen, setImportOpen] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(false);
 
   async function handleImport(base64: string): Promise<void> {
     try {
@@ -75,7 +72,6 @@ export function Sidebar({ onBack }: { onBack: () => void }) {
         <button className="btn btn-block" onClick={onBack}>
           ← Product selection
         </button>
-        <ToolsButton onClick={() => setToolsOpen(true)} />
       </div>
       <div className="sidebar-label">Connections</div>
 
@@ -194,8 +190,6 @@ export function Sidebar({ onBack }: { onBack: () => void }) {
           onClose={() => setImportOpen(false)}
         />
       )}
-
-      <ToolsDialog open={toolsOpen} onClose={() => setToolsOpen(false)} />
     </aside>
   );
 }

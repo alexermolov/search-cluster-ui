@@ -185,6 +185,7 @@ export const IPC = {
   WebSocketEvent: 'websocket:event',
   AppCheckUpdate: 'app:check-update',
   AppOpenExternal: 'app:open-external',
+  AppSetTitleBarTheme: 'app:set-title-bar-theme',
 } as const
 
 /** Payload shape for creating or updating a connection. */
@@ -364,6 +365,8 @@ export interface WebSocketConnectInput {
   headers: HttpKeyValue[]
   verifyTls: boolean
 }
+
+export type AppTheme = 'dark' | 'light'
 
 export interface AppCheckUpdateResult {
   updateAvailable: boolean
@@ -650,6 +653,8 @@ export interface ElectronApi {
   ): () => void
   appCheckUpdate(): Promise<AppCheckUpdateResult | null>
   openExternal(url: string): Promise<void>
+  /** Match the native window-controls overlay with the current app theme. */
+  setTitleBarTheme(theme: AppTheme): Promise<void>
 }
 
 /** Extend the global Window interface so TypeScript knows about window.api. */

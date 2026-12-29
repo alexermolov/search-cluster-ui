@@ -34,7 +34,6 @@ import {
   KafkaBatchSendDialog,
   type KafkaBatchProduceDraft,
 } from "./KafkaBatchSendDialog";
-import { ToolsDialog } from "../ToolsDialog";
 import { CelEditorModal } from "./CelEditorModal";
 import { collectCelMessageFields } from "../../celCompletions";
 import { KafkaConnectionForm } from "./KafkaConnectionForm";
@@ -173,7 +172,6 @@ export function KafkaWorkspace({
   const [loadingPartitions, setLoadingPartitions] = useState(false);
   const [loadingConsumerGroups, setLoadingConsumerGroups] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(false);
   const theme = useApp((s) => s.theme);
   const toggleTheme = useApp((s) => s.toggleTheme);
   const topicRequest = useRef(0);
@@ -988,7 +986,6 @@ export function KafkaWorkspace({
         onToggleTheme={toggleTheme}
         onOpenPalette={() => setPaletteOpen(true)}
         onClose={onClose}
-        onOpenTools={() => setToolsOpen(true)}
         onSelectConnection={selectConnection}
         onShareConnection={(connection) => void shareConnection(connection)}
         onEditConnection={setEditor}
@@ -1312,7 +1309,6 @@ export function KafkaWorkspace({
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
       />
-      <ToolsDialog open={toolsOpen} onClose={() => setToolsOpen(false)} />
       {celEditorOpen && (
         <CelEditorModal
           value={search}

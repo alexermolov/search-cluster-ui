@@ -1,10 +1,11 @@
-import { ipcMain, clipboard, dialog, app, shell } from 'electron'
+import { ipcMain, clipboard, dialog, app, shell, BrowserWindow } from 'electron'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import {
   type AllocationExplainInput,
   IPC,
   type AppCheckUpdateResult,
+  type AppTheme,
   type BulkInput,
   type ExplainInput,
   type KafkaBatchProduceInput,
@@ -31,6 +32,7 @@ import type {
   StoredConnection,
 } from '../shared/types'
 import { createClient, type ClusterClient } from './clients'
+import { applyTitleBarTheme } from './windowChrome'
 import { hitsToCsv, hitsToJson } from './exporters'
 import type { BookmarkStore } from './store/bookmarks'
 import type { ConnectionStore } from './store/connections'
@@ -1109,6 +1111,11 @@ export function registerIpcHandlers(
 
   ipcMain.handle(IPC.AppOpenExternal, async (_e, url: string) => {
     await shell.openExternal(url)
+  })
+
+  ipcMain.handle(IPC.AppSetTitleBarTheme, (event, theme: AppTheme) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (win) applyTitleBarTheme(win, theme)
   })
 
   return { kafkaCache, mockServer }

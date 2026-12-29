@@ -8,7 +8,7 @@ Desktop-клиент для **Elasticsearch**, **OpenSearch**, **Apache Kafka**,
 
 | Слой | Технология | Почему |
 |---|---|---|
-| Оболочка | Electron 33 | единственный кроссплатформенный desktop-вариант с полноценным Node в main-процессе |
+| Оболочка | Electron 45 | единственный кроссплатформенный desktop-вариант с полноценным Node в main-процессе |
 | Язык | TypeScript 5 (strict) | единый язык и типы для main/preload/renderer |
 | Renderer | React 18 + Zustand | минимальный, знакомый большинству стек состояния |
 | Сборка renderer | Vite 5 | мгновенный HMR, простая конфигурация |
@@ -53,7 +53,7 @@ npm install
 
 1. **Скачайте zip-архив** под вашу платформу со страницы релизов:
    `https://github.com/electron/electron/releases`
-   — файл `electron-v33.4.11-win32-x64.zip` для Windows x64 (версия должна соответствовать установленной в `node_modules/electron/package.json` — сейчас это 33.4.11; для macOS — `darwin-arm64`/`darwin-x64`, для Linux — `linux-x64`).
+   — файл `electron-v45.8.2-win32-x64.zip` для Windows x64 (версия должна соответствовать установленной в `node_modules/electron/package.json` — сейчас это 45.8.2; для macOS — `darwin-arm64`/`darwin-x64`, для Linux — `linux-x64`).
 
 2. **Распакуйте содержимое архива** в `node_modules\electron\dist\` — так, чтобы `electron.exe` лежал прямо в `dist`:
    ```
@@ -203,7 +203,7 @@ KafkaJS входит в main bundle через esbuild, поэтому допо�
 
 | Артефакт | Package name | Версия | Файл |
 |---|---|---|---|
-| npm-пакет electron (типы, `package.json`) | `vendor-npm` | версия electron, напр. `33.4.11` | `electron-<ver>.tgz` |
+| npm-пакет electron (типы, `package.json`) | `vendor-npm` | версия electron, напр. `45.8.2` | `electron-<ver>.tgz` |
 | win32-x64 рантайм (`dist/`) | `vendor-electron` | версия electron | `electron-win32-x64-<ver>.tar.gz` |
 
 ### Одноразовая загрузка (с машины с доступом)
@@ -215,7 +215,7 @@ KafkaJS входит в main bundle через esbuild, поэтому допо�
 Project ID — из настроек проекта (Settings → General).
 
 ```bash
-VER=33.4.11   # должна совпадать с версией electron в package-lock.json (packages."node_modules/electron".version)
+VER=45.8.2   # должна совпадать с версией electron в package-lock.json (packages."node_modules/electron".version)
 PID=<project-id>
 GITLAB=https://gitlab.services.mts.ru
 

@@ -5,7 +5,13 @@ type ToolsButtonProps = {
 
 export function ToolsButton({ onClick, className = "btn tools-btn" }: ToolsButtonProps) {
   return (
-    <button className={className} title="Tools (date & time formats)" onClick={onClick}>
+    <button
+      type="button"
+      className={className}
+      title="Tools (date & time formats)"
+      aria-label="Tools (date & time formats)"
+      onClick={onClick}
+    >
       <svg
         className="tools-btn-icon"
         viewBox="0 0 24 24"

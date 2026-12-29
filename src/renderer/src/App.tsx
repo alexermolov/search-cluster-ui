@@ -11,7 +11,6 @@ import { RedisWorkspace } from "./components/redis/RedisWorkspace";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
 import { ToastContainer } from "./components/ToastContainer";
-import { ToolsButton } from "./components/ToolsButton";
 import { ToolsDialog } from "./components/ToolsDialog";
 import { Workspace } from "./components/elasticsearch/Workspace";
 import { PRODUCTS, type ProductId } from "./products";
@@ -80,21 +79,12 @@ export function App() {
         openProducts={openProducts}
         onSelect={selectProduct}
         onHome={showPicker}
+        onTools={() => setToolsOpen(true)}
+        onSettings={() => setSettingsOpen(true)}
       />
       <div className="app-shell-body">
         {view === "picker" && (
           <main className="product-picker">
-            <div className="picker-floating-actions">
-              <ToolsButton onClick={() => setToolsOpen(true)} className="btn" />
-              <button
-                className="btn"
-                title="Settings"
-                aria-label="Application settings"
-                onClick={() => setSettingsOpen(true)}
-              >
-                ⚙
-              </button>
-            </div>
             <div className="product-picker-content">
               <div className="product-picker-brand">
                 <span className="logo">◈</span>
@@ -137,12 +127,6 @@ export function App() {
                 Ctrl+K — Command palette · Alt+1…5 — Switch products
               </div>
             </div>
-            <ToolsDialog open={toolsOpen} onClose={() => setToolsOpen(false)} />
-            <SettingsDialog
-              open={settingsOpen}
-              onClose={() => setSettingsOpen(false)}
-              appVersion={appVersion}
-            />
           </main>
         )}
 
@@ -192,6 +176,12 @@ export function App() {
           ) : null,
         )}
       </div>
+      <ToolsDialog open={toolsOpen} onClose={() => setToolsOpen(false)} />
+      <SettingsDialog
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        appVersion={appVersion}
+      />
       <ToastContainer />
       {updateDialog && (
         <ConfirmDialog

@@ -11,6 +11,8 @@ function renderNav(
     openProducts: ["search"],
     onSelect: vi.fn(),
     onHome: vi.fn(),
+    onTools: vi.fn(),
+    onSettings: vi.fn(),
     ...overrides,
   };
   render(<ProductNav {...props} />);
@@ -21,7 +23,7 @@ describe("ProductNav", () => {
   it("renders an icon button for every product", () => {
     renderNav();
     const buttons = screen.getAllByRole("button");
-    expect(buttons).toHaveLength(PRODUCTS.length + 1);
+    expect(buttons).toHaveLength(PRODUCTS.length + 3);
     for (const product of PRODUCTS) {
       expect(
         screen.getByTitle(new RegExp(`^${product.label} `)),
@@ -51,6 +53,22 @@ describe("ProductNav", () => {
     const props = renderNav();
     fireEvent.click(screen.getByRole("button", { name: "All products" }));
     expect(props.onHome).toHaveBeenCalled();
+  });
+
+  it("calls onTools when the tools button is clicked", () => {
+    const props = renderNav();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Tools (date & time formats)" }),
+    );
+    expect(props.onTools).toHaveBeenCalled();
+  });
+
+  it("calls onSettings when the settings button is clicked", () => {
+    const props = renderNav();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Application settings" }),
+    );
+    expect(props.onSettings).toHaveBeenCalled();
   });
 
   it("switches products with Alt+digit shortcuts", () => {

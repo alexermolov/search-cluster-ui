@@ -152,6 +152,7 @@ export const useApp = create<AppStore>((set, get) => {
 
     init: async () => {
       document.documentElement.dataset.theme = get().theme;
+      void api.setTitleBarTheme(get().theme);
       schedulePoll();
       try {
         const connections = await api.listConnections();
@@ -290,6 +291,7 @@ export const useApp = create<AppStore>((set, get) => {
     setTheme: (theme) => {
       set({ theme });
       document.documentElement.dataset.theme = theme;
+      void api.setTitleBarTheme(theme);
       try {
         localStorage.setItem(THEME_KEY, theme);
       } catch {
